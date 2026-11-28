@@ -1378,6 +1378,12 @@ struct Unlabeled {
 	return { .kind = SetKind::Fiat, .country = country, .rawLines = lines };
 }
 
+[[nodiscard]] bool BareUid(const QString &text) {
+	const auto digits = text.trimmed();
+	return FullMatch(uR"re(\d{6,10})re"_q, digits)
+		&& !FullMatch(uR"re(9\d{9})re"_q, digits);
+}
+
 [[nodiscard]] std::vector<Set> Uid(
 		const std::vector<Found> &uids,
 		const std::vector<Found> &exchanges,
@@ -1552,7 +1558,9 @@ struct Unlabeled {
 		}
 	}
 	const auto exchanges = PositiveWords(text, ExchangeTable(), Kind::Exchange);
-	const auto uidContext = !UidKeywords(text).empty() || !exchanges.empty();
+	const auto uidContext = !UidKeywords(text).empty()
+		|| !exchanges.empty()
+		|| BareUid(text);
 
 	const auto pick = [&](auto &&good) {
 		auto result = std::vector<Found>();
