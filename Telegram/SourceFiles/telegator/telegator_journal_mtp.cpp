@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "telegator/telegator_journal_mtp.h"
 
 #include "core/application.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_message_reaction_id.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -96,6 +98,37 @@ private:
 	return Data::PeerFromInputMTP(&session->data(), input);
 }
 
+[[nodiscard]] PeerData *Channel(
+		not_null<Main::Session*> session,
+		const MTPInputChannel &input) {
+	return input.match([&](const MTPDinputChannel &data) -> PeerData* {
+		return session->data().channelLoaded(ChannelId(data.vchannel_id().v));
+	}, [&](const MTPDinputChannelFromMessage &data) -> PeerData* {
+		return session->data().channelLoaded(ChannelId(data.vchannel_id().v));
+	}, [](const MTPDinputChannelEmpty &) -> PeerData* {
+		return nullptr;
+	});
+}
+
+[[nodiscard]] QJsonObject UserDetails(
+		not_null<Main::Session*> session,
+		const MTPInputUser &input) {
+	const auto user = input.match([&](const MTPDinputUser &data) {
+		return session->data().userLoaded(UserId(data.vuser_id().v));
+	}, [&](const MTPDinputUserFromMessage &data) {
+		return session->data().userLoaded(UserId(data.vuser_id().v));
+	}, [&](const MTPDinputUserSelf &) {
+		return session->user().get();
+	}, [](const MTPDinputUserEmpty &) -> UserData* {
+		return nullptr;
+	});
+	auto result = QJsonObject();
+	if (user) {
+		result.insert(u"to"_q, JournalChat(user));
+	}
+	return result;
+}
+
 [[nodiscard]] QString BytesText(const QByteArray &data) {
 	const auto text = QString::fromUtf8(data);
 	return (text.toUtf8() == data)
@@ -172,6 +205,20 @@ void WebApp(
 		details.insert(u"param"_q, JournalShort(param));
 	}
 	JournalWrite(session, action, peer, 0, {}, details);
+}
+
+[[nodiscard]] QString SecurityAction(mtpTypeId type) {
+	switch (type) {
+	case mtpc_account_updatePasswordSettings: return u"password_change"_q;
+	case mtpc_account_resetPassword: return u"password_reset"_q;
+	case mtpc_account_confirmPasswordEmail: return u"password_email"_q;
+	case mtpc_auth_resetAuthorizations: return u"sessions_reset_all"_q;
+	case mtpc_account_resetAuthorization: return u"session_reset"_q;
+	case mtpc_auth_acceptLoginToken: return u"qr_login"_q;
+	case mtpc_account_changePhone: return u"phone_change"_q;
+	case mtpc_account_deleteAccount: return u"account_delete"_q;
+	}
+	return QString();
 }
 
 void Parse(
@@ -413,6 +460,97 @@ void Parse(
 				details);
 		}
 	} break;
+	case mtpc_account_updatePasswordSettings:
+	case mtpc_account_resetPassword:
+	case mtpc_account_confirmPasswordEmail:
+	case mtpc_auth_resetAuthorizations:
+	case mtpc_account_resetAuthorization:
+	case mtpc_auth_acceptLoginToken:
+	case mtpc_account_changePhone:
+	case mtpc_account_deleteAccount: {
+		JournalWrite(session, SecurityAction(type), nullptr, 0, {}, {});
+	} break;
+	case mtpc_messages_editChatCreator: {
+		const auto peer = reader.read<MTPInputPeer>();
+		const auto user = reader.read<MTPInputUser>();
+		if (reader.ok()) {
+			JournalWrite(
+				session,
+				u"owner_transfer"_q,
+				Peer(session, peer),
+				0,
+				{},
+				UserDetails(session, user));
+		}
+	} break;
+	case mtpc_channels_editAdmin: {
+		const auto flags = reader.flags();
+		const auto channel = reader.read<MTPInputChannel>();
+		const auto user = reader.read<MTPInputUser>();
+		const auto rights = reader.read<MTPChatAdminRights>();
+		const auto rank = (flags & (1U << 0))
+			? qs(reader.read<MTPstring>())
+			: QString();
+		if (reader.ok()) {
+			auto details = UserDetails(session, user);
+			details.insert(
+				u"rights"_q,
+				double(rights.data().vflags().v));
+			if (!rank.isEmpty()) {
+				details.insert(u"rank"_q, rank);
+			}
+			JournalWrite(
+				session,
+				u"admin_rights"_q,
+				Channel(session, channel),
+				0,
+				{},
+				details);
+		}
+	} break;
+	case mtpc_messages_editChatAdmin: {
+		const auto chatId = reader.read<MTPlong>();
+		const auto user = reader.read<MTPInputUser>();
+		const auto admin = reader.read<MTPBool>();
+		if (reader.ok()) {
+			auto details = UserDetails(session, user);
+			details.insert(u"admin"_q, mtpIsTrue(admin));
+			JournalWrite(
+				session,
+				u"admin_rights"_q,
+				session->data().chatLoaded(ChatId(chatId.v)),
+				0,
+				{},
+				details);
+		}
+	} break;
+	case mtpc_messages_deleteChat: {
+		const auto chatId = reader.read<MTPlong>();
+		if (reader.ok()) {
+			JournalWrite(
+				session,
+				u"chat_delete"_q,
+				session->data().chatLoaded(ChatId(chatId.v)),
+				0,
+				{},
+				{});
+		}
+	} break;
+	case mtpc_channels_deleteChannel:
+	case mtpc_channels_leaveChannel: {
+		const auto channel = reader.read<MTPInputChannel>();
+		if (reader.ok()) {
+			JournalWrite(
+				session,
+				(type == mtpc_channels_deleteChannel
+					? u"chat_delete"_q
+					: u"chat_leave"_q),
+				Channel(session, channel),
+				0,
+				{},
+				{});
+		}
+	} break;
 	case mtpc_messages_getBotCallbackAnswer: {
 		const auto flags = reader.flags();
 		const auto peer = reader.read<MTPInputPeer>();
@@ -446,6 +584,20 @@ void Parse(
 	case mtpc_messages_requestSimpleWebView:
 	case mtpc_messages_requestMainWebView:
 	case mtpc_messages_sendVote:
+	case mtpc_account_updatePasswordSettings:
+	case mtpc_account_resetPassword:
+	case mtpc_account_confirmPasswordEmail:
+	case mtpc_auth_resetAuthorizations:
+	case mtpc_account_resetAuthorization:
+	case mtpc_auth_acceptLoginToken:
+	case mtpc_account_changePhone:
+	case mtpc_account_deleteAccount:
+	case mtpc_messages_editChatCreator:
+	case mtpc_channels_editAdmin:
+	case mtpc_messages_editChatAdmin:
+	case mtpc_messages_deleteChat:
+	case mtpc_channels_deleteChannel:
+	case mtpc_channels_leaveChannel:
 		return true;
 	}
 	return false;
