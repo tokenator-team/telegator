@@ -33,6 +33,8 @@ PRIVATE
     telegator/telegator_requisites.h
     telegator/telegator_requisites_format.cpp
     telegator/telegator_requisites_format.h
+    telegator/telegator_time.cpp
+    telegator/telegator_time.h
 )
 
 if (APPLE)
