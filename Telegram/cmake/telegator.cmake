@@ -19,6 +19,8 @@ PRIVATE
     telegator/telegator_journal_mtp.h
     telegator/telegator_journal_store.cpp
     telegator/telegator_journal_store.h
+    telegator/telegator_lifetime.cpp
+    telegator/telegator_lifetime.h
     telegator/telegator_mono_copy.cpp
     telegator/telegator_mono_copy.h
     telegator/telegator_panel.cpp

@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "main/main_session.h"
 #include "telegator/telegator_journal.h"
+#include "telegator/telegator_lifetime.h"
 #include "telegator/telegator_panel_state.h"
 #include "styles/style_window.h"
 
@@ -133,7 +134,7 @@ QJsonObject BridgeChat(
 QJsonObject BridgeMessage(not_null<HistoryItem*> item) {
 	auto result = QJsonObject();
 	result.insert(u"id"_q, QString::number(item->id.bare));
-	result.insert(u"text"_q, item->originalText().text);
+	result.insert(u"text"_q, CopyableText(item));
 	result.insert(
 		u"out"_q,
 		item->out() || item->history()->peer->isSelf());

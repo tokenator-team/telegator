@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QSaveFile>
 #include <QtCore/QSysInfo>
 #include <QtCore/QUuid>
 #include <QtNetwork/QNetworkAccessManager>
@@ -29,9 +30,57 @@ constexpr auto kBatchRecords = 200;
 constexpr auto kUploadDelay = crl::time(3000);
 constexpr auto kRetryDelay = crl::time(60000);
 constexpr auto kCurrentName = "current.jsonl";
+constexpr auto kDeviceName = "telegator_device.json";
 
 [[nodiscard]] QString Folder() {
 	return cWorkingDir() + u"telegator_journal/"_q;
+}
+
+#ifndef Q_OS_WIN
+constexpr auto kPrivateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
+constexpr auto kPrivateFolder = kPrivateFile | QFileDevice::ExeOwner;
+
+void ProtectExistingFile(const QString &path) {
+	if (QFile::exists(path) && !QFile::setPermissions(path, kPrivateFile)) {
+		LOG(("Telegator: journal file permissions not set: %1").arg(path));
+	}
+}
+#endif // !Q_OS_WIN
+
+[[nodiscard]] bool PrepareFolder() {
+#ifndef Q_OS_WIN
+	ProtectExistingFile(cWorkingDir() + kDeviceName);
+#endif // !Q_OS_WIN
+	const auto path = Folder();
+	if (!QDir().mkpath(path)) {
+		LOG(("Telegator: could not create journal folder: %1").arg(path));
+		return false;
+	}
+#ifndef Q_OS_WIN
+	if (!QFile::setPermissions(path, kPrivateFolder)) {
+		LOG(("Telegator: journal folder permissions not set: %1").arg(path));
+		return false;
+	}
+	for (const auto &name : QDir(path).entryList(QDir::Files | QDir::NoSymLinks)) {
+		ProtectExistingFile(path + name);
+	}
+#endif // !Q_OS_WIN
+	return true;
+}
+
+bool WritePrivateJson(const QString &path, const QJsonObject &object) {
+	auto file = QSaveFile(path);
+	const auto data = QJsonDocument(object).toJson(QJsonDocument::Compact);
+	if (!file.open(QIODevice::WriteOnly)
+#ifndef Q_OS_WIN
+		|| !file.setPermissions(kPrivateFile)
+#endif // !Q_OS_WIN
+		|| file.write(data) != data.size()
+		|| !file.commit()) {
+		LOG(("Telegator: could not save %1: %2").arg(path, file.errorString()));
+		return false;
+	}
+	return true;
 }
 
 struct Device {
@@ -46,7 +95,7 @@ struct Device {
 		.name = QSysInfo::machineHostName(),
 		.os = QSysInfo::prettyProductName(),
 	};
-	auto file = QFile(cWorkingDir() + u"telegator_device.json"_q);
+	auto file = QFile(cWorkingDir() + kDeviceName);
 	if (file.open(QIODevice::ReadOnly)) {
 		result.id = QJsonDocument::fromJson(file.readAll()).object().value(
 			u"id"_q).toString();
@@ -54,11 +103,7 @@ struct Device {
 	}
 	if (result.id.isEmpty()) {
 		result.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-		if (file.open(QIODevice::WriteOnly)) {
-			auto object = QJsonObject();
-			object.insert(u"id"_q, result.id);
-			file.write(QJsonDocument(object).toJson(QJsonDocument::Compact));
-		}
+		WritePrivateJson(file.fileName(), { { u"id"_q, result.id } });
 	}
 	return result;
 }
@@ -87,20 +132,29 @@ private:
 	void saveCursor(const Cursor &cursor);
 	void upload();
 	void uploaded(Cursor next);
+	[[nodiscard]] bool lost(int count, const QString &reason);
 
 	base::Timer _timer;
 	std::unique_ptr<QNetworkAccessManager> _network;
 	QString _rotatedWhileSending;
+	int _batchLimit = kBatchRecords;
+	const bool _ready;
 	bool _sending = false;
 
 };
 
-Store::Store() : _timer([=] { upload(); }) {
-	QDir().mkpath(Folder());
-	_timer.callOnce(kUploadDelay);
+Store::Store()
+: _timer([this] { upload(); })
+, _ready(PrepareFolder()) {
+	if (_ready) {
+		_timer.callOnce(kUploadDelay);
+	}
 }
 
 void Store::write(QJsonObject record) {
+	if (!_ready) {
+		return;
+	}
 	const auto &device = CurrentDevice();
 	record.insert(u"id"_q, QUuid::createUuid().toString(QUuid::WithoutBraces));
 	record.insert(
@@ -112,7 +166,13 @@ void Store::write(QJsonObject record) {
 	record.insert(u"app"_q, QString::fromLatin1(AppVersionStr));
 
 	auto file = QFile(Folder() + kCurrentName);
-	if (!file.open(QIODevice::Append)) {
+#ifndef Q_OS_WIN
+	const auto opened = file.open(QIODevice::Append, kPrivateFile)
+		&& file.setPermissions(kPrivateFile);
+#else // Q_OS_WIN
+	const auto opened = file.open(QIODevice::Append);
+#endif // Q_OS_WIN
+	if (!opened) {
 		LOG(("Telegator: journal not writable: %1").arg(file.errorString()));
 		return;
 	}
@@ -186,7 +246,32 @@ void Store::saveCursor(const Cursor &cursor) {
 	auto object = QJsonObject();
 	object.insert(u"file"_q, cursor.file);
 	object.insert(u"offset"_q, double(cursor.offset));
-	WriteJsonFile(Folder() + u"cursor.json"_q, object);
+	WritePrivateJson(Folder() + u"cursor.json"_q, object);
+}
+
+bool Store::lost(int count, const QString &reason) {
+	const auto path = Folder() + u"lost.json"_q;
+	auto file = QFile(path);
+	auto object = QJsonObject();
+	if (file.open(QIODevice::ReadOnly)) {
+		object = QJsonDocument::fromJson(file.readAll()).object();
+		file.close();
+	}
+	const auto total = object.value(u"count"_q).toInteger() + count;
+	object.insert(u"count"_q, total);
+	object.insert(
+		u"last_at"_q,
+		QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+	object.insert(u"last_reason"_q, reason);
+	if (!WritePrivateJson(path, object)) {
+		_timer.callOnce(kRetryDelay);
+		return false;
+	}
+	LOG(("Telegator: journal lost %1 record(s), %2 in total: %3"
+		).arg(count
+		).arg(total
+		).arg(reason));
+	return true;
 }
 
 void Store::upload() {
@@ -217,7 +302,7 @@ void Store::upload() {
 		}
 		auto offset = (name == cursor.file) ? cursor.offset : qint64(0);
 		file.seek(offset);
-		while (records.size() < kBatchRecords) {
+		while (records.size() < _batchLimit) {
 			const auto line = file.readLine();
 			if (line.isEmpty() || !line.endsWith('\n')) {
 				break;
@@ -229,7 +314,7 @@ void Store::upload() {
 			}
 		}
 		next = { .file = name, .offset = offset };
-		if (records.size() >= kBatchRecords || name == kCurrentName) {
+		if (records.size() >= _batchLimit || name == kCurrentName) {
 			break;
 		}
 	}
@@ -251,10 +336,11 @@ void Store::upload() {
 	auto body = QJsonObject();
 	body.insert(u"records"_q, records);
 	_sending = true;
+	const auto sent = int(records.size());
 	const auto reply = _network->post(
 		request,
 		QJsonDocument(body).toJson(QJsonDocument::Compact));
-	QObject::connect(reply, &QNetworkReply::finished, [=] {
+	QObject::connect(reply, &QNetworkReply::finished, [=, this] {
 		reply->deleteLater();
 		_sending = false;
 		const auto guard = gsl::finally([&] {
@@ -265,13 +351,36 @@ void Store::upload() {
 		if (reply->error() == QNetworkReply::NoError
 			&& status >= 200
 			&& status < 300) {
+			const auto answer = QJsonDocument::fromJson(
+				reply->readAll()).object();
+			const auto accepted = answer.value(u"accepted"_q).toInt(-1);
+			const auto duplicates = answer.value(u"duplicates"_q).toInt(-1);
+			const auto rejected = answer.value(u"rejected"_q).toInt(-1);
+			if (accepted < 0
+				|| duplicates < 0
+				|| rejected < 0
+				|| qint64(accepted) + duplicates + rejected != sent) {
+				// Records already stored come back as duplicates on retry.
+				LOG(("Telegator: journal upload unconfirmed, status %1, "
+					"sent %2").arg(status).arg(sent));
+				_timer.callOnce(kRetryDelay);
+				return;
+			}
+			if (rejected > 0 && !lost(rejected, u"rejected by the server"_q)) {
+				return;
+			}
+			_batchLimit = std::min(_batchLimit * 2, kBatchRecords);
 			uploaded(next);
 		} else if (status == 400 || status == 413) {
-			// WHY: the server will refuse this batch every time, waiting
-			// would stop the whole queue of this computer.
-			LOG(("Telegator: journal batch refused, status %1, skipped"
-				).arg(status));
-			uploaded(next);
+			// Django can answer 400 when the whole request is too large.
+			if (sent > 1) {
+				_batchLimit = sent / 2;
+				LOG(("Telegator: journal batch of %1 refused, status %2, "
+					"retry by %3").arg(sent).arg(status).arg(_batchLimit));
+				_timer.callOnce(0);
+			} else if (lost(1, u"refused with status %1"_q.arg(status))) {
+				uploaded(next);
+			}
 		} else {
 			LOG(("Telegator: journal upload failed, status %1, %2"
 				).arg(status

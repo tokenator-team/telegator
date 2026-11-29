@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/mtproto_response.h"
 #include "telegator/telegator_config.h"
+#include "telegator/telegator_lifetime.h"
 #include "telegator/telegator_requisites_format.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
@@ -45,6 +46,21 @@ struct Prepared {
 	TextWithEntities text;
 	QString title;
 };
+
+[[nodiscard]] bool CheckSource(
+		not_null<Window::SessionController*> controller,
+		HistoryItem *item,
+		const QString &source) {
+	if (!item) {
+		controller->showToast(u"Сообщение с реквизитами удалено."_q);
+	} else if (!CanSend(item) || item->originalText().text != source) {
+		controller->showToast(u"Сообщение с реквизитами изменилось — "
+			"нажмите «Реквизиты» ещё раз."_q);
+	} else {
+		return true;
+	}
+	return false;
+}
 
 [[nodiscard]] QString SendError(not_null<History*> history) {
 	if (!Data::CanSendTexts(history)) {
@@ -129,14 +145,14 @@ bool SendRequisites(
 void EditRequisites(
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item,
+		const QString &source,
 		const TextWithEntities &text,
 		bool pin) {
-	const auto history = item->history();
-	const auto session = &history->session();
+	const auto session = &item->history()->session();
 	const auto itemId = item->fullId();
 	const auto edited = [=] {
 		const auto current = session->data().message(itemId);
-		if (current && pin) {
+		if (current && pin && !SelfDestructing(current)) {
 			PinForBoth(current);
 		}
 	};
@@ -149,12 +165,24 @@ void EditRequisites(
 		Api::SendOptions(),
 		crl::guard(session, [=](mtpRequestId) { edited(); }),
 		crl::guard(session, [=](const QString &error, mtpRequestId) {
-			if (error == u"MESSAGE_NOT_MODIFIED"_q) {
+			const auto current = session->data().message(itemId);
+			const auto already = current
+				&& !SelfDestructing(current)
+				&& (current->originalText() == text);
+			if (error == u"MESSAGE_NOT_MODIFIED"_q || already) {
 				edited();
 				return;
 			}
 			const auto strong = weak.get();
-			if (strong && SendRequisites(strong, history, text, pin)) {
+			if (!strong) {
+				return;
+			} else if (error != u"MESSAGE_EDIT_TIME_EXPIRED"_q
+				&& error != u"MESSAGE_AUTHOR_REQUIRED"_q) {
+				strong->showToast(u"Своё сообщение изменить не вышло ("_q
+					+ error
+					+ u") — проверьте его и нажмите «Реквизиты» ещё раз."_q);
+			} else if (CheckSource(strong, current, source)
+				&& SendRequisites(strong, current->history(), text, pin)) {
 				strong->showToast(u"Своё сообщение изменить не вышло — "
 					"реквизиты отправлены новым сообщением."_q);
 			}
@@ -166,6 +194,7 @@ void RequisitesBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller,
 		FullMsgId itemId,
+		QString source,
 		Prepared prepared,
 		QStringList warnings,
 		bool edit,
@@ -176,7 +205,6 @@ void RequisitesBox(
 		pin = false;
 		warnings.push_back(u"Закрепить в этом чате нельзя."_q);
 	}
-	const auto weak = base::make_weak(history);
 	const auto sent = box->lifetime().make_state<bool>(false);
 	Ui::ConfirmBox(box, {
 		.text = prepared.text,
@@ -184,12 +212,22 @@ void RequisitesBox(
 			if (std::exchange(*sent, true)) {
 				return;
 			}
-			const auto &owner = controller->session().data();
-			const auto current = owner.message(itemId);
-			if (current && edit) {
-				EditRequisites(controller, current, prepared.text, pin);
-			} else if (const auto strong = weak.get()) {
-				SendRequisites(controller, strong, prepared.text, pin);
+			const auto current = controller->session().data().message(itemId);
+			if (CheckSource(controller, current, source)) {
+				if (edit) {
+					EditRequisites(
+						controller,
+						current,
+						source,
+						prepared.text,
+						pin);
+				} else {
+					SendRequisites(
+						controller,
+						current->history(),
+						prepared.text,
+						pin);
+				}
 			}
 			close();
 		},
@@ -222,10 +260,11 @@ void RequisitesBox(
 void Confirm(
 		not_null<Window::SessionController*> controller,
 		FullMsgId itemId,
+		const QString &source,
 		const Requisites::Variant &variant,
 		const Requisites::Result &result) {
 	const auto item = controller->session().data().message(itemId);
-	if (!item) {
+	if (!CheckSource(controller, item, source)) {
 		return;
 	}
 	auto prepared = Prepare(variant);
@@ -264,6 +303,7 @@ void Confirm(
 		RequisitesBox,
 		controller,
 		itemId,
+		source,
 		std::move(prepared),
 		warnings,
 		edit,
@@ -277,8 +317,9 @@ void Request(
 	if (!item || !CanSend(item)) {
 		return;
 	}
+	const auto source = item->originalText().text;
 	const auto result = Requisites::Format({
-		.text = item->originalText().text,
+		.text = source,
 		.out = item->out(),
 		.forwarded = (item->Get<HistoryMessageForwarded>() != nullptr),
 	});
@@ -295,7 +336,12 @@ void Request(
 		}
 	}
 	if (result.variants.size() == 1) {
-		Confirm(controller, itemId, result.variants.front(), result);
+		Confirm(
+			controller,
+			itemId,
+			source,
+			result.variants.front(),
+			result);
 		return;
 	}
 	auto labels = std::vector<QString>();
@@ -308,7 +354,12 @@ void Request(
 			.options = labels,
 			.initialSelection = -1,
 			.callback = [=](int index) {
-				Confirm(controller, itemId, result.variants[index], result);
+				Confirm(
+					controller,
+					itemId,
+					source,
+					result.variants[index],
+					result);
 			},
 		});
 	}));
@@ -318,10 +369,8 @@ void Request(
 
 // Self-destructing content never leaves the app.
 bool CanSend(not_null<HistoryItem*> item) {
-	const auto media = item->media();
 	return !item->isService()
-		&& !item->isEphemeral()
-		&& !(media && media->ttlSeconds())
+		&& !SelfDestructing(item)
 		&& !item->originalText().text.isEmpty();
 }
 

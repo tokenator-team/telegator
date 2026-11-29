@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/details/mtproto_serialized_request.h"
 #include "telegator/telegator_journal.h"
 #include "telegator/telegator_journal_store.h"
+#include "telegator/telegator_lifetime.h"
 #include "telegator/telegator_update.h"
 
 #include <QtCore/QJsonArray>
@@ -182,7 +183,7 @@ void BotButton(
 		}
 		details.insert(
 			u"message_text"_q,
-			JournalShort(item->originalText().text));
+			JournalShort(CopyableText(item)));
 	}
 	if (data) {
 		details.insert(u"data"_q, BytesText(*data));
@@ -322,7 +323,7 @@ void Parse(
 				u"forward"_q,
 				Peer(session, to),
 				0,
-				item ? item->originalText().text : QString(),
+				CopyableText(item),
 				details);
 		}
 	} break;

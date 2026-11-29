@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "telegator/telegator_config.h"
 #include "telegator/telegator_field.h"
 #include "telegator/telegator_journal.h"
+#include "telegator/telegator_lifetime.h"
 #include "telegator/telegator_panel_bridge.h"
 #include "telegator/telegator_panel_state.h"
 #include "telegator/telegator_requisites.h"
@@ -115,7 +116,7 @@ void ChooseMenu(
 		u"panel_menu"_q,
 		peer,
 		item->id,
-		item->originalText().text,
+		CopyableText(item),
 		details);
 	auto event = QJsonObject();
 	event.insert(u"item"_q, id);

@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "telegator/telegator_journal_store.h"
+#include "telegator/telegator_lifetime.h"
 
 #include <QtCore/QJsonArray>
 
@@ -112,7 +113,7 @@ void JournalDelete(
 		byChat[peer].push_back(double(item->id.bare));
 		if (!first.contains(peer)) {
 			first.emplace(peer, item->id);
-			texts.emplace(peer, item->originalText().text);
+			texts.emplace(peer, CopyableText(item));
 		}
 	}
 	for (const auto &[peer, list] : byChat) {
