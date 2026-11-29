@@ -6,10 +6,11 @@
 # Берёт Release-сборку (по умолчанию ~/Projects/telegator-wt/dev/out/Release),
 # убирает отладочные символы, кладёт в пакет настройки панели и подписывает.
 # Настройки панели — ~/Projects/telegator-wt/package.json (вне git: адрес
-# сервера и аккаунты — бизнес-специфика), только раздел "panel"; ключ журнала
-# у каждого компьютера свой и в пакет не попадает. Подпись — ad hoc, либо
-# сертификат Developer ID из TELEGATOR_SIGN_IDENTITY. Результат —
-# ~/Projects/telegator-wt/dist/Telegator-<версия>-<коммит>.dmg.
+# сервера и аккаунты — бизнес-специфика), разделы "panel" и "update"; ключ
+# журнала у каждого компьютера свой и в пакет не попадает. Подпись — ad hoc,
+# либо сертификат Developer ID из TELEGATOR_SIGN_IDENTITY. Результат —
+# ~/Projects/telegator-wt/dist/Telegator-<версия>-<коммит>.dmg и
+# Telegator-mac-<сборка>.zip для publish_update.sh.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -24,8 +25,10 @@ dist=$root/dist
 /usr/bin/python3 - "$config" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
-if set(data) != {"panel"} or not data["panel"].get("url") or not data["panel"].get("accounts"):
-    sys.exit("package.json: нужен только раздел panel с url и accounts")
+if set(data) - {"panel", "update"} or not data["panel"].get("url") or not data["panel"].get("accounts"):
+    sys.exit("package.json: нужны раздел panel с url и accounts и, для обновлений, update с url")
+if "update" in data and not data["update"].get("url"):
+    sys.exit("package.json: в разделе update нет url")
 PY
 
 if [ ! -x "$venv/bin/dmgbuild" ]; then
@@ -35,6 +38,8 @@ fi
 
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 commit=$(git -C "$(dirname "$app")/../.." rev-parse --short HEAD 2>/dev/null || echo local)
+build=$(sed -n 's/^constexpr auto kBuild = \([0-9]*\);$/\1/p' "$(dirname "$app")/../../Telegram/SourceFiles/telegator/telegator_update.cpp")
+[ -n "$build" ] || { echo "Не найден номер сборки kBuild" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -57,3 +62,7 @@ rm -f "$out"
 	-D app="$work/Telegator.app" -D background="$work/background.png" \
 	"Telegator" "$out" >/dev/null
 echo "$out ($(du -h "$out" | cut -f1 | tr -d ' '))"
+zip="$dist/Telegator-mac-$build.zip"
+rm -f "$zip"
+ditto -c -k --keepParent "$work/Telegator.app" "$zip"
+echo "$zip ($(du -h "$zip" | cut -f1 | tr -d ' '))"

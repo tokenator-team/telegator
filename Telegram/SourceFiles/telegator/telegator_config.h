@@ -26,7 +26,8 @@ namespace Telegator {
 //   "journal": {
 //     "url": "https://example.com/journal", // empty or missing: local only
 //     "key": "..."                          // sent as a bearer token
-//   }
+//   },
+//   "update": { "url": "https://example.com/current.json" } // as "panel"
 // }
 struct PanelConfig {
 	std::vector<uint64> accounts;
@@ -38,8 +39,13 @@ struct JournalConfig {
 	QByteArray key;
 };
 
+struct UpdateConfig {
+	QString url;
+};
+
 [[nodiscard]] const PanelConfig &Panel();
 [[nodiscard]] const JournalConfig &Journal();
+[[nodiscard]] const UpdateConfig &Updates();
 
 // Replaces the file only after the whole JSON is written.
 void WriteJsonFile(const QString &path, const QJsonObject &object);

@@ -21,6 +21,7 @@ namespace {
 struct Config {
 	PanelConfig panel;
 	JournalConfig journal;
+	UpdateConfig update;
 };
 
 [[nodiscard]] QJsonObject ReadObject(const QString &path) {
@@ -50,10 +51,13 @@ struct Config {
 
 [[nodiscard]] Config ReadConfig() {
 	const auto local = ReadObject(cWorkingDir() + u"telegator.json"_q);
+	const auto packaged = ReadObject(PackagedPath());
+	const auto section = [&](const QString &name) {
+		return (local.contains(name) ? local : packaged).value(
+			name).toObject();
+	};
 	auto result = Config();
-	const auto panel = local.contains(u"panel"_q)
-		? local.value(u"panel"_q).toObject()
-		: ReadObject(PackagedPath()).value(u"panel"_q).toObject();
+	const auto panel = section(u"panel"_q);
 	for (const auto &value : panel.value(u"accounts"_q).toArray()) {
 		const auto id = value.toVariant().toULongLong();
 		if (id) {
@@ -64,6 +68,8 @@ struct Config {
 	const auto journal = local.value(u"journal"_q).toObject();
 	result.journal.url = journal.value(u"url"_q).toString().trimmed();
 	result.journal.key = journal.value(u"key"_q).toString().trimmed().toUtf8();
+	result.update.url = section(u"update"_q).value(
+		u"url"_q).toString().trimmed();
 	return result;
 }
 
@@ -80,6 +86,10 @@ const PanelConfig &Panel() {
 
 const JournalConfig &Journal() {
 	return Read().journal;
+}
+
+const UpdateConfig &Updates() {
+	return Read().update;
 }
 
 bool PanelAllowed(not_null<Main::Session*> session) {

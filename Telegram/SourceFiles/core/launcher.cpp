@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/sandbox.h"
 #include "core/version.h"
 #include "base/concurrent_timer.h"
+#include "telegator/telegator_update.h" // Telegator
 #include "base/options.h"
 
 #include <QtCore/QLoggingCategory>
@@ -425,7 +426,8 @@ int Launcher::exec() {
 
 	DEBUG_LOG(("Telegram finished, result: %1").arg(result));
 
-	if (!UpdaterDisabled() && cRestartingUpdate()) {
+	if (Telegator::UpdateOnExit(cRestarting())) { // Telegator
+	} else if (!UpdaterDisabled() && cRestartingUpdate()) {
 		DEBUG_LOG(("Sandbox Info: executing updater to install update."));
 		if (!launchUpdater(UpdaterLaunch::PerformUpdate)) {
 			base::Platform::DeleteDirectory(cWorkingDir() + u"tupdates/temp"_q);

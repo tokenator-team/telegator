@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/details/mtproto_serialized_request.h"
 #include "telegator/telegator_journal.h"
 #include "telegator/telegator_journal_store.h"
+#include "telegator/telegator_update.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QThread>
@@ -611,8 +612,9 @@ void JournalRequest(
 	const auto main = (QThread::currentThread() == qApp->thread());
 	if (main) {
 		// WHY: the first request starts the store, it uploads what the
-		// previous run left queued.
+		// previous run left queued; the update check starts with it.
 		JournalStoreStart();
+		UpdateStart();
 	}
 	const auto position = SerializedRequest::kMessageBodyPosition;
 	if (!request || request->size() <= position) {
