@@ -12,8 +12,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <set>
+#include <tuple>
 
 namespace Telegator::Requisites {
 namespace {
@@ -29,6 +32,8 @@ enum class Kind {
 	Uid,
 	Wallet,
 	Bank,
+	Name,
+	Number,
 	Exchange,
 	Coin,
 	Network,
@@ -663,6 +668,8 @@ const auto kHintOwn = u"Проверьте, что в сообщении ест�
 	"нажмите ещё раз."_q;
 const auto kBadCard = u"Номер карты не проходит проверку — видимо, опечатка. "
 	"Уточните у клиента."_q;
+const auto kUnbound = u"Не понял, какой банк к какому номеру — пришлите "
+	"каждые реквизиты отдельным сообщением."_q;
 
 [[nodiscard]] QString WordPattern(const QString &alias) {
 	return u"(?<![\\w])(?:"_q + alias + u")(?![\\w])"_q;
@@ -1118,9 +1125,10 @@ const auto kBadCard = u"Номер карты не проходит провер
 		|| (capitals == 0);
 }
 
-[[nodiscard]] QStringList Names(
+[[nodiscard]] std::vector<Found> Names(
 		const QString &text,
-		const std::vector<Found> &found) {
+		const std::vector<Found> &found,
+		bool multiline) {
 	auto masked = text;
 	auto spans = std::vector<std::pair<int, int>>();
 	for (const auto &entry : found) {
@@ -1146,7 +1154,14 @@ const auto kBadCard = u"Номер карты не проходит провер
 			masked[i] = QChar(0);
 		}
 	}
-	auto out = QStringList();
+	if (multiline) {
+		const auto emoji = uR"re((?m)^(?:(?!\n)\s)*[\x{1F300}-\x{1FAFF}\x{FE0F}]+(?=(?!\n)\s))re"_q;
+		for (const auto &match : FindAll(emoji, text)) {
+			std::fill(masked.begin() + match.capturedStart(),
+				masked.begin() + match.capturedEnd(), u' ');
+		}
+	}
+	auto out = std::vector<Found>();
 	auto start = 0;
 	const auto breaks = FindAll(kSegmentBreak, masked);
 	for (auto i = 0; i <= int(breaks.size()); ++i) {
@@ -1162,11 +1177,11 @@ const auto kBadCard = u"Номер карты не проходит провер
 			const auto name = Name(piece, false, pieces.size() > 1);
 			const auto clause = Clause(text, position, till);
 			if (!name.isEmpty() && !Search(kNegative, clause).hasMatch()) {
-				out.push_back(name);
+				out.push_back({ Kind::Name, name, position, till, {} });
 			}
 		}
 	}
-	return Unique(out);
+	return out;
 }
 
 [[nodiscard]] QString Swift(const QString &text) {
@@ -1181,15 +1196,147 @@ const auto kBadCard = u"Номер карты не проходит провер
 	return (codes.size() == 1) ? codes[0] : QString();
 }
 
-[[nodiscard]] std::vector<Set> Fiat(
+[[nodiscard]] Kind BindingKind(Kind kind) {
+	return (kind == Kind::Name || kind == Kind::Bank) ? kind : Kind::Number;
+}
+
+using Fields = std::vector<Found>;
+
+[[nodiscard]] std::set<int> BoundLines(const std::map<int, Fields> &rows) {
+	auto pairs = std::map<std::pair<Kind, Kind>, std::set<int>>();
+	for (const auto &[line, row] : rows) {
+		auto kinds = std::set<Kind>();
+		for (const auto &field : row) {
+			kinds.insert(field.kind);
+		}
+		for (auto a = kinds.begin(); a != kinds.end(); ++a) {
+			for (auto b = std::next(a); b != kinds.end(); ++b) {
+				const auto first = BindingKind(*a);
+				const auto second = BindingKind(*b);
+				// Keep number/number pairs specific, e.g. phone/card versus phone/account.
+				if (first == Kind::Number && second == Kind::Number) {
+					pairs[{ *a, *b }].insert(line);
+				} else {
+					pairs[std::minmax(first, second)].insert(line);
+				}
+			}
+		}
+	}
+	auto bound = std::set<int>();
+	for (const auto &[pair, lines] : pairs) {
+		if (lines.size() > 1) {
+			bound.insert(lines.begin(), lines.end());
+		}
+	}
+	return bound;
+}
+
+[[nodiscard]] bool IsRecipientHeading(const QString &text, const Found &field) {
+	if (field.kind != Kind::Name) {
+		return false;
+	}
+	const auto start = FindBefore(text, u'\n', field.start) + 1;
+	const auto prefix = text.mid(start, field.start - start);
+	return Search(uR"re((?i)\bновый\s+получатель\s*:\s*$)re"_q, prefix).hasMatch();
+}
+
+[[nodiscard]] std::vector<Fields> FiatRows(
 		const QString &text,
-		const std::vector<Found> &phones,
-		const std::vector<Found> &cards,
-		const std::vector<Found> &accounts,
-		const std::vector<Found> &banks,
-		const std::vector<Found> &found,
+		const Fields &fields) {
+	auto rows = std::map<int, Fields>();
+	auto lineOrder = std::vector<int>();
+	for (const auto &field : fields) {
+		const auto line = LineOf(text, field.start);
+		const auto [it, inserted] = rows.try_emplace(line);
+		if (inserted) {
+			lineOrder.push_back(line);
+		}
+		it->second.push_back(field);
+	}
+	const auto bound = BoundLines(rows);
+	if (bound.empty()) {
+		return { fields };
+	}
+
+	auto localKinds = std::set<Kind>();
+	for (const auto line : bound) {
+		for (const auto &field : rows[line]) {
+			localKinds.insert(BindingKind(field.kind));
+		}
+	}
+	auto shared = Fields();
+	for (const auto line : lineOrder) {
+		if (bound.contains(line)) {
+			continue;
+		}
+		for (const auto &field : rows[line]) {
+			if (!IsRecipientHeading(text, field)) {
+				shared.push_back(field);
+				continue;
+			}
+			const auto next = bound.upper_bound(line);
+			if (next == bound.end()) {
+				return {};
+			}
+			auto &following = rows[*next];
+			if (std::ranges::find(following, Kind::Name, &Found::kind) != following.end()) {
+				return {};
+			}
+			following.push_back(field);
+			localKinds.insert(Kind::Name);
+		}
+	}
+	auto values = std::map<Kind, QString>();
+	for (const auto &field : shared) {
+		const auto [it, inserted] = values.emplace(field.kind, field.value);
+		if (localKinds.contains(BindingKind(field.kind))
+			|| (!inserted && it->second != field.value)) {
+			return {};
+		}
+	}
+
+	using RowKey = std::set<std::tuple<Kind, QString, QString>>;
+	auto seen = std::set<RowKey>();
+	auto result = std::vector<Fields>();
+	for (const auto line : bound) {
+		auto &row = rows[line];
+		row.insert(row.end(), shared.begin(), shared.end());
+		auto key = RowKey();
+		auto kinds = std::set<Kind>();
+		for (const auto &field : row) {
+			key.emplace(field.kind, field.value, field.extra);
+			kinds.insert(BindingKind(field.kind));
+		}
+		if (!kinds.contains(Kind::Bank) || !kinds.contains(Kind::Number)) {
+			return {};
+		}
+		if (seen.insert(std::move(key)).second) {
+			result.push_back(std::move(row));
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] Fields Select(const Fields &fields, auto predicate) {
+	auto result = Fields();
+	std::ranges::copy_if(fields, std::back_inserter(result), predicate);
+	return result;
+}
+
+[[nodiscard]] std::vector<Set> Fiat(
+		const Fields &fields,
+		const QString &swift,
 		QStringList &warnings,
 		QString &refused) {
+	const auto phones = UniqueFound(Select(fields, [](const Found &f) {
+		return f.kind == Kind::Phone;
+	}));
+	const auto cards = UniqueFound(Select(fields, [](const Found &f) {
+		return f.kind == Kind::Card;
+	}));
+	const auto accounts = UniqueFound(Select(fields, [](const Found &f) {
+		return f.kind == Kind::Account || f.kind == Kind::Iban;
+	}));
 	for (const auto &card : cards) {
 		if (!LuhnOk(card.value)) {
 			refused = kBadCard;
@@ -1205,10 +1352,18 @@ const auto kBadCard = u"Номер карты не проходит провер
 		accountChoices.push_back(accounts);
 	}
 	auto bankNames = QStringList();
-	for (const auto &bank : banks) {
-		bankNames.push_back(bank.value);
+	auto bankCountry = std::map<QString, QString>();
+	auto names = QStringList();
+	for (const auto &field : fields) {
+		if (field.kind == Kind::Bank) {
+			bankNames.push_back(field.value);
+			bankCountry[field.value] = field.extra;
+		} else if (field.kind == Kind::Name) {
+			names.push_back(field.value);
+		}
 	}
 	bankNames = Unique(bankNames);
+	names = Unique(names);
 	if (bankNames.isEmpty()) {
 		const auto isIban = [](const Found &found) {
 			return found.kind == Kind::Iban;
@@ -1219,16 +1374,10 @@ const auto kBadCard = u"Номер карты не проходит провер
 		}
 		bankNames.push_back(QString());
 	}
-	auto bankCountry = std::map<QString, QString>();
-	for (const auto &bank : banks) {
-		bankCountry[bank.value] = bank.extra;
-	}
-	auto names = Names(text, found);
 	if (names.isEmpty()) {
 		names.push_back(QString());
 		warnings.push_back(u"Имя получателя не нашёл."_q);
 	}
-	const auto swift = Swift(text);
 	const auto isAccount = [](const Found &found) {
 		return found.kind == Kind::Account;
 	};
@@ -1562,79 +1711,69 @@ struct Unlabeled {
 		|| !exchanges.empty()
 		|| BareUid(text);
 
-	const auto pick = [&](auto &&good) {
-		auto result = std::vector<Found>();
-		for (const auto &entry : positive) {
-			if (good(entry)) {
-				result.push_back(entry);
-			}
-		}
-		return UniqueFound(result);
-	};
-	const auto phones = pick([&](const Found &entry) {
+	const auto phones = Select(positive, [&](const Found &entry) {
 		return entry.kind == Kind::Phone
 			&& !(uidContext && Weak(text, entry));
 	});
-	const auto cards = pick([](const Found &entry) {
+	const auto cards = Select(positive, [](const Found &entry) {
 		return entry.kind == Kind::Card;
 	});
-	const auto accounts = pick([](const Found &entry) {
+	const auto accounts = Select(positive, [](const Found &entry) {
 		return entry.kind == Kind::Account || entry.kind == Kind::Iban;
 	});
-	const auto wallets = pick([](const Found &entry) {
+	const auto wallets = UniqueFound(Select(positive, [](const Found &entry) {
 		return entry.kind == Kind::Wallet;
-	});
-	const auto uids = pick([&](const Found &entry) {
+	}));
+	const auto uids = UniqueFound(Select(positive, [&](const Found &entry) {
 		const auto phoneSpan = [&](const Found &phone) {
 			return phone.start == entry.start && phone.end == entry.end;
 		};
 		return entry.kind == Kind::Uid
 			&& uidContext
 			&& std::none_of(begin(phones), end(phones), phoneSpan);
-	});
+	}));
 
 	auto groups = std::vector<std::vector<Set>>();
-	auto foreign = false;
-	const auto lists = std::array<const std::vector<Found>*, 4>{
-		&phones,
-		&cards,
-		&accounts,
-		&banks,
+	auto numbers = phones;
+	numbers.insert(end(numbers), begin(cards), end(cards));
+	numbers.insert(end(numbers), begin(accounts), end(accounts));
+	const auto foreignCountry = [](const Found &field) {
+		return !field.extra.isEmpty() && field.extra != u"RU"_q;
 	};
-	for (const auto list : lists) {
-		for (const auto &entry : *list) {
-			if (!entry.extra.isEmpty() && entry.extra != u"RU"_q) {
-				foreign = true;
-			}
-		}
-	}
-	for (const auto &bank : banks) {
-		if (Search(uR"re((?i)(?<!\w)bank(?!\w))re"_q, bank.value).hasMatch()) {
-			foreign = true;
-		}
-	}
-	const auto fiat = !phones.empty() || !cards.empty() || !accounts.empty();
-	if (fiat && foreign) {
-		auto idents = phones;
-		idents.insert(end(idents), begin(cards), end(cards));
-		idents.insert(end(idents), begin(accounts), end(accounts));
-		auto set = Foreign(text, banks, idents, refused);
+	const auto foreignBank = [&](const Found &bank) {
+		return foreignCountry(bank)
+			|| Search(uR"re((?i)(?<!\w)bank(?!\w))re"_q, bank.value).hasMatch();
+	};
+	const auto foreign = std::ranges::any_of(numbers, foreignCountry)
+		|| std::ranges::any_of(banks, foreignBank);
+	if (!numbers.empty() && foreign) {
+		auto set = Foreign(text, banks, numbers, refused);
 		if (!refused.isEmpty()) {
 			return {};
 		}
 		groups.push_back({ std::move(set) });
-	} else if (fiat) {
-		auto options = Fiat(
-			text,
-			phones,
-			cards,
-			accounts,
-			banks,
-			found,
-			warnings,
-			refused);
-		if (!refused.isEmpty()) {
+	} else if (!numbers.empty()) {
+		const auto firstLine = LineOf(text, numbers.front().start);
+		const auto multiline = std::ranges::any_of(numbers, [&](const Found &f) {
+			return LineOf(text, f.start) != firstLine;
+		});
+		const auto names = Names(text, found, multiline);
+		auto fields = std::move(numbers);
+		fields.insert(end(fields), begin(banks), end(banks));
+		fields.insert(end(fields), begin(names), end(names));
+		const auto rows = FiatRows(text, fields);
+		const auto swift = Swift(text);
+		if (rows.empty() || (!swift.isEmpty() && rows.size() > 1)) {
+			refused = kUnbound;
 			return {};
+		}
+		auto options = std::vector<Set>();
+		for (const auto &row : rows) {
+			auto choices = Fiat(row, swift, warnings, refused);
+			if (!refused.isEmpty()) {
+				return {};
+			}
+			std::ranges::move(choices, std::back_inserter(options));
 		}
 		groups.push_back(std::move(options));
 	}

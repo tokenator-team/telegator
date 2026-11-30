@@ -166,10 +166,13 @@ void CheckTwoPhonesGiveChoice() {
 void CheckExpected(
 		const QString &name,
 		const QString &text,
-		const QStringList &expected) {
+		const QStringList &expected,
+		const QStringList &warnings = {}) {
 	const auto result = Format({ .text = text });
 	Check(
-		result.error.isEmpty() && (Texts(result) == expected),
+		result.error.isEmpty()
+			&& (Texts(result) == expected)
+			&& (result.warnings == warnings),
 		name,
 		Describe(result));
 }
@@ -252,6 +255,70 @@ void CheckTwoAccountsGiveChoice() {
 		});
 }
 
+void CheckLinesNotCrossed() {
+	const auto maria = u"+79000000001\n Мария Иванова\n Сбербанк"_q;
+	const auto anna = u"+79111111111\n Анна Петрова\n Т-Банк"_q;
+	const auto unnamed = u"+79000000001\n Сбербанк"_q;
+	const auto missingName = QStringList{ u"Имя получателя не нашёл."_q };
+	CheckExpected(
+		u"name on its own line shared by both rows"_q,
+		u"+79000000001 Сбер\n+79111111111 Тинькофф\nМария Иванова"_q,
+		{ maria, u"+79111111111\n Мария Иванова\n Т-Банк"_q });
+	CheckExpected(
+		u"name on the second row stays with its number"_q,
+		u"Сбер +79000000001\nАнна Петрова Тинькофф +79111111111"_q,
+		{ unnamed, anna },
+		missingName);
+	CheckExpected(
+		u"bank shared by two named phones"_q,
+		u"+79000000001 Мария Иванова\n+79111111111 Анна Петрова\nСбер"_q,
+		{ maria, u"+79111111111\n Анна Петрова\n Сбербанк"_q });
+	CheckExpected(
+		u"two cards with their own banks"_q,
+		u"2200700123456781 Тинькофф\n2200700123456799 Сбер\n"
+			"Мария Иванова"_q,
+		{
+			u"2200700123456781\n Мария Иванова\n Т-Банк"_q,
+			u"2200700123456799\n Мария Иванова\n Сбербанк"_q,
+		});
+	CheckExpected(
+		u"card and phone stay in message order"_q,
+		u"2200700123456781 Тинькофф Анна Петрова\n"
+			"+79000000001 Сбер Мария Иванова"_q,
+		{ u"2200700123456781\n Анна Петрова\n Т-Банк"_q, maria });
+	CheckExpected(
+		u"repeated number keeps both rows, including name after emoji"_q,
+		u"🙏 Мария Иванова Сбер +79000000001\n"
+			"Анна Петрова ВТБ +79000000001"_q,
+		{ maria, u"+79000000001\n Анна Петрова\n ВТБ"_q });
+	CheckExpected(
+		u"identical rows deduplicated before applying choice limit"_q,
+		u"+79000000001 Сбер Мария Иванова\n"_q.repeated(7).trimmed(),
+		{ maria });
+	CheckExpected(
+		u"new recipient heading names the following row"_q,
+		u"Сбер +79000000001\nНовый получатель: Анна Петрова\n"
+			"Тинькофф +79111111111"_q,
+		{ unnamed, anna },
+		missingName);
+	const auto rows = u"+79000000001 Сбер\n+79111111111 Тинькофф\n"_q;
+	for (const auto &extra : {
+			u"2200700123456781"_q,
+			u"Мария Иванова\nАнна Петрова"_q,
+			u"SWIFT: ABCDRUMM"_q,
+	}) {
+		const auto result = Format({ .text = rows + extra });
+		Check(
+			result.variants.empty()
+				&& result.error == u"Не понял, какой банк к какому номеру — "
+					"пришлите каждые реквизиты отдельным сообщением. "
+					"Напишите реквизиты своим сообщением и нажмите "
+					"«Реквизиты» на нём."_q,
+			u"ambiguous field outside bound rows: "_q + extra,
+			Describe(result));
+	}
+}
+
 void CheckForwardedRefused() {
 	for (const auto out : { false, true }) {
 		const auto result = Format({
@@ -290,7 +357,10 @@ void CheckVectors(const QString &path) {
 	const auto vectors = QJsonDocument::fromJson(
 		file.readAll()
 	).object().value(u"vectors"_q).toArray();
-	Check(!vectors.isEmpty(), u"vectors: "_q + path, u"no vectors"_q);
+	if (vectors.isEmpty()) {
+		Check(false, u"vectors: "_q + path, u"no vectors"_q);
+		return;
+	}
 	for (const auto &entry : vectors) {
 		const auto vector = entry.toObject();
 		const auto expected = Canonical(
@@ -319,6 +389,7 @@ int main(int argc, char *argv[]) {
 	CheckNamesAsWritten();
 	CheckBareMtsGivesChoice();
 	CheckTwoAccountsGiveChoice();
+	CheckLinesNotCrossed();
 	CheckForwardedRefused();
 	CheckOwnMessageEdited();
 	CheckVectors(QString::fromUtf8(argv[1]));
