@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "telegator/telegator_config.h"
 #include "telegator/telegator_field.h"
 #include "telegator/telegator_journal.h"
+#include "telegator/telegator_journal_store.h"
 #include "telegator/telegator_lifetime.h"
 #include "telegator/telegator_panel_bridge.h"
 #include "telegator/telegator_panel_state.h"
@@ -567,6 +568,7 @@ void SidePanel::handleMessage(const QJsonDocument &message) {
 			&& allowedNavigation(url.toString())
 			&& url.path().startsWith(u"/api/journal/"_q)) {
 			SetJournal(url.toString(), key);
+			JournalStoreKick();
 		}
 	}
 }

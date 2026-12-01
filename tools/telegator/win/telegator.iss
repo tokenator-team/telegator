@@ -38,8 +38,8 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
+Source: "{#ReleasePath}\telegator.package.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleasePath}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#ReleasePath}\telegator.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleasePath}\modules\*"; DestDir: "{app}\modules"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
 
 [Icons]

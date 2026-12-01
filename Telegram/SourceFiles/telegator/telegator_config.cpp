@@ -45,7 +45,7 @@ struct Config {
 #ifdef Q_OS_MAC
 	return dir + u"/../Resources/telegator.json"_q;
 #else // Q_OS_MAC
-	return dir + u"/telegator.json"_q;
+	return dir + u"/telegator.package.json"_q;
 #endif // Q_OS_MAC
 }
 
@@ -53,7 +53,7 @@ struct Config {
 	const auto local = ReadObject(cWorkingDir() + u"telegator.json"_q);
 	const auto packaged = ReadObject(PackagedPath());
 	const auto section = [&](const QString &name) {
-		return (local.contains(name) ? local : packaged).value(
+		return (packaged.contains(name) ? packaged : local).value(
 			name).toObject();
 	};
 	auto result = Config();
@@ -70,6 +70,10 @@ struct Config {
 	result.journal.key = journal.value(u"key"_q).toString().trimmed().toUtf8();
 	result.update.url = section(u"update"_q).value(
 		u"url"_q).toString().trimmed();
+	if (result.update.url.isEmpty()) {
+		result.update.url = local.value(u"update"_q).toObject().value(
+			u"url"_q).toString().trimmed();
+	}
 	return result;
 }
 

@@ -19,8 +19,8 @@ ssh_opts=(-i "$HOME/.ssh/tokenator_admin_ed25519" -o ConnectTimeout=15 -o Server
 dir=/var/lib/docker/volumes/tokenator-admin_caddy-data/_data/telegator-updates
 
 manifest() {
-	ssh "${ssh_opts[@]}" "$host" python3 - "$dir" "$@" <<'PY'
-import json, os, sys
+	ssh "${ssh_opts[@]}" "$host" flock /tmp/telegator-updates.lock python3 - "$dir" "$@" <<'PY'
+import hashlib, json, os, sys, time
 folder, mode, *args = sys.argv[1:]
 path = os.path.join(folder, "current.json")
 data = json.load(open(path)) if os.path.exists(path) else {}
@@ -35,12 +35,12 @@ elif mode == "promote":
     data[platform] = pilot.pop(platform)
     print(f"{platform} сборка {data[platform]['build']} — всем")
 else:
-    platform, build, name, sha, size = args
+    platform, build, name, sha, size, _ = args
     build, size = int(build), int(size)
-    part = os.path.join(folder, name + ".part")
-    if os.path.getsize(part) != size:
+    part = os.path.join(folder, args[5])
+    if os.path.getsize(part) != size or hashlib.sha256(open(part, "rb").read()).hexdigest() != sha:
         os.remove(part)
-        sys.exit("файл дошёл не целиком")
+        sys.exit("файл на сервере не совпал с выложенным (размер или sha256)")
     newest = max(data.get(platform, {}).get("build", 0), pilot.get(platform, {}).get("build", 0))
     if build <= newest:
         os.remove(part)
@@ -63,7 +63,8 @@ os.replace(path + ".tmp", path)
 previous = os.path.join(folder, ".previous")
 old = set(open(previous).read().split()) if os.path.exists(previous) else set()
 for entry in os.listdir(folder):
-    if entry.startswith("Telegator-") and entry not in keep and entry not in old:
+    stale_part = entry.endswith(".part") and time.time() - os.path.getmtime(os.path.join(folder, entry)) > 86400
+    if entry.startswith("Telegator-") and (stale_part or not entry.endswith(".part")) and entry not in keep and entry not in old:
         os.remove(os.path.join(folder, entry))
 open(previous, "w").write("\n".join(sorted(keep)))
 PY
@@ -88,5 +89,6 @@ name="Telegator-$platform-$build.$ext"
 sha=$(shasum -a 256 "$file" | cut -d' ' -f1)
 size=$(stat -f %z "$file")
 ssh "${ssh_opts[@]}" "$host" "mkdir -p $dir"
-scp "${ssh_opts[@]}" -q "$file" "$host:$dir/$name.part"
-manifest "$mode" "$platform" "$build" "$name" "$sha" "$size"
+part="$name.$$.$RANDOM.part"
+scp "${ssh_opts[@]}" -q "$file" "$host:$dir/$part"
+manifest "$mode" "$platform" "$build" "$name" "$sha" "$size" "$part"

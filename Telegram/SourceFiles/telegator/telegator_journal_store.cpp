@@ -119,6 +119,7 @@ public:
 	Store();
 
 	void write(QJsonObject record);
+	void kick();
 
 private:
 	struct Cursor {
@@ -187,6 +188,12 @@ void Store::write(QJsonObject record) {
 	}
 	if (!_sending && !_timer.isActive()) {
 		_timer.callOnce(kUploadDelay);
+	}
+}
+
+void Store::kick() {
+	if (_ready && !_sending) {
+		_timer.callOnce(0);
 	}
 }
 
@@ -279,7 +286,7 @@ bool Store::lost(int count, const QString &reason) {
 
 void Store::upload() {
 	const auto &config = Journal();
-	if (config.url.isEmpty() || _sending) {
+	if (config.url.isEmpty() || config.key.isEmpty() || _sending) {
 		return;
 	}
 	auto cursor = readCursor();
@@ -374,6 +381,11 @@ void Store::upload() {
 			}
 			_batchLimit = std::min(_batchLimit * 2, kBatchRecords);
 			uploaded(next);
+		} else if (status == 401 || status == 403) {
+			// WHY: a revoked or unknown key never starts working again: the
+			// panel asks a new one when the computer has none.
+			LOG(("Telegator: journal key refused, status %1").arg(status));
+			SetJournal(Journal().url, QByteArray());
 		} else if (status == 400 || status == 413) {
 			// Django can answer 400 when the whole request is too large.
 			if (sent > 1) {
@@ -414,6 +426,10 @@ void JournalStoreStart() {
 
 void JournalStoreWrite(QJsonObject record) {
 	Log().write(std::move(record));
+}
+
+void JournalStoreKick() {
+	Log().kick();
 }
 
 QJsonObject JournalDevice() {

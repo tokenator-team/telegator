@@ -190,7 +190,8 @@ jobs:
           [ -n "$PANEL_CONFIG" ] && [ -n "$ARTIFACT_KEY" ] || { echo "Нет секретов TELEGATOR_PANEL_CONFIG / TELEGATOR_ARTIFACT_KEY"; exit 1; }
           ROOT="$TBUILD/$REPO_NAME"
           OUT="$ROOT/out/Release"
-          printf '%s' "$PANEL_CONFIG" > "$OUT/telegator.json"
+          printf '%s' "$PANEL_CONFIG" > "$OUT/telegator.package.json"
+          python -c "import json,sys; from urllib.parse import urlsplit; u = urlsplit(json.load(open(sys.argv[1]))['update']['url']); import re; sys.exit(0 if u.scheme == 'https' and re.fullmatch(r'[a-z0-9.-]+[.][a-z]{2,}', u.hostname or '') and u.path.endswith('.json') else 1)" "$OUT/telegator.package.json" || { echo "В TELEGATOR_PANEL_CONFIG нет рабочего адреса обновлений (update.url)"; exit 1; }
           VERSION=$(grep -oE 'AppVersionStr = "[0-9.]+"' "$ROOT/Telegram/SourceFiles/core/version.h" | grep -oE '[0-9.]+')
           mkdir -p "$GITHUB_WORKSPACE/installer"
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
@@ -198,12 +199,12 @@ jobs:
             "-DReleasePath=$(cygpath -w "$OUT")" \
             "-DOutputPath=$(cygpath -w "$GITHUB_WORKSPACE/installer")" \
             "$(cygpath -w "$ROOT/tools/telegator/win/telegator.iss")"
-          rm -f "$OUT/telegator.json"
+          rm -f "$OUT/telegator.package.json"
           cd "$GITHUB_WORKSPACE/installer"
           ls -la
 
-      # Обновление на месте — та же команда, что `Updater::installOnExit` (telegator_update.cpp):
-      # установленный Telegator закрывается, установщик молча ставит новый и запускает его.
+      # Обновление на месте тем же kInstallScript и командой, что `Updater::installOnExit`:
+      # помощник ждёт выхода Telegator, молча ставит установщик и запускает новый.
       - name: Update test.
         if: env.ONLY_CACHE == 'false'
         shell: pwsh
@@ -216,12 +217,18 @@ jobs:
           $running = Start-Process $exe -PassThru
           Start-Sleep 15
           if ($running.HasExited) { throw "Telegator не запустился" }
-          $command = "/c `"ping -n 4 127.0.0.1 >nul & `"$setup`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART && start `"`" `"$exe`"`""
+          $source = Get-Content -Raw "$env:TBUILD\$env:REPO_NAME\Telegram\SourceFiles\telegator\telegator_update.cpp"
+          if ($source -notmatch '(?s)R"cmd\((.*?)\)cmd"') { throw "Нет kInstallScript в telegator_update.cpp" }
+          $helper = "$env:RUNNER_TEMP\install.cmd"
+          [IO.File]::WriteAllText($helper, ($Matches[1] -replace "`r?`n", "`r`n"))
+          $command = "/c `"`"$helper`" $($running.Id) `"$setup`" `"$exe`" 1`""
           $process = New-Object System.Diagnostics.Process
           $process.StartInfo.FileName = 'cmd.exe'
           $process.StartInfo.Arguments = $command
           $process.StartInfo.UseShellExecute = $false
           [void]$process.Start()
+          Start-Sleep 5
+          if ((Get-Item $exe).LastWriteTime -gt (Get-Date '2001-01-01')) { throw "Установщик не дождался выхода Telegator" }
           Stop-Process -Id $running.Id
           $relaunched = $false
           foreach ($i in 1..180) {

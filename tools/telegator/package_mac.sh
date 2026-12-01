@@ -25,10 +25,13 @@ dist=$root/dist
 /usr/bin/python3 - "$config" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
-if set(data) - {"panel", "update"} or not data["panel"].get("url") or not data["panel"].get("accounts"):
-    sys.exit("package.json: нужны раздел panel с url и accounts и, для обновлений, update с url")
-if "update" in data and not data["update"].get("url"):
-    sys.exit("package.json: в разделе update нет url")
+if set(data) != {"panel", "update"} or not data["panel"].get("url") or not data["panel"].get("accounts"):
+    sys.exit("package.json: нужны разделы panel (url, accounts) и update (url)")
+from urllib.parse import urlsplit
+url = urlsplit(str(data["update"].get("url", "")))
+import re
+if url.scheme != "https" or not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", url.hostname or "") or not url.path.endswith(".json"):
+    sys.exit("package.json: в разделе update нужен адрес https://<сервер>/…/current.json")
 PY
 
 if [ ! -x "$venv/bin/dmgbuild" ]; then

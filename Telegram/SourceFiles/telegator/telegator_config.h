@@ -15,9 +15,9 @@ class Session;
 namespace Telegator {
 
 // Local settings of this installation, never stored in the repository.
-// Read once from <working dir>/telegator.json; without "panel" there, the
-// panel comes from telegator.json packaged with the program (the app
-// bundle's Resources on macOS, the program folder elsewhere):
+// Read once: "panel" and "update" from the package (telegator.json in the app
+// bundle's Resources, telegator.package.json next to the exe), else from
+// <working dir>/telegator.json; "journal" only from the latter:
 // {
 //   "panel": {
 //     "accounts": [ 123456789 ],        // Telegram user ids with the panel
