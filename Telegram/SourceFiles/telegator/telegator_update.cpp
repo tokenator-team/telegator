@@ -34,7 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Telegator {
 namespace {
 
-constexpr auto kBuild = 2;
+constexpr auto kBuild = 3;
 constexpr auto kFirstCheckDelay = crl::time(60 * 1000);
 constexpr auto kCheckPeriod = crl::time(3 * 60 * 60 * 1000);
 constexpr auto kAskAgainDelay = crl::time(4 * 60 * 60 * 1000);
