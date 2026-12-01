@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "settings.h"
 #include "telegator/telegator_config.h"
+#include "telegator/telegator_update.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QJsonArray>
@@ -163,7 +164,9 @@ void Store::write(QJsonObject record) {
 	record.insert(u"device_id"_q, device.id);
 	record.insert(u"device_name"_q, device.name);
 	record.insert(u"os"_q, device.os);
-	record.insert(u"app"_q, QString::fromLatin1(AppVersionStr));
+	record.insert(
+		u"app"_q,
+		u"%1 #%2"_q.arg(QString::fromLatin1(AppVersionStr)).arg(UpdateBuild()));
 
 	auto file = QFile(Folder() + kCurrentName);
 #ifndef Q_OS_WIN
@@ -411,6 +414,13 @@ void JournalStoreStart() {
 
 void JournalStoreWrite(QJsonObject record) {
 	Log().write(std::move(record));
+}
+
+QJsonObject JournalDevice() {
+	auto result = QJsonObject();
+	result.insert(u"id"_q, CurrentDevice().id);
+	result.insert(u"name"_q, CurrentDevice().name);
+	return result;
 }
 
 } // namespace Telegator

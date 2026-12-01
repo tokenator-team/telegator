@@ -73,8 +73,8 @@ struct Config {
 	return result;
 }
 
-[[nodiscard]] const Config &Read() {
-	static const auto result = ReadConfig();
+[[nodiscard]] Config &Read() {
+	static auto result = ReadConfig();
 	return result;
 }
 
@@ -90,6 +90,18 @@ const JournalConfig &Journal() {
 
 const UpdateConfig &Updates() {
 	return Read().update;
+}
+
+void SetJournal(const QString &url, const QByteArray &key) {
+	const auto path = cWorkingDir() + u"telegator.json"_q;
+	auto local = ReadObject(path);
+	auto journal = QJsonObject();
+	journal.insert(u"url"_q, url);
+	journal.insert(u"key"_q, QString::fromUtf8(key));
+	local.insert(u"journal"_q, journal);
+	WriteJsonFile(path, local);
+	QFile(path).setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+	Read().journal = { .url = url, .key = key };
 }
 
 bool PanelAllowed(not_null<Main::Session*> session) {

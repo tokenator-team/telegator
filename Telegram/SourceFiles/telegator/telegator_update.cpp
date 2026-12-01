@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "settings.h"
 #include "telegator/telegator_config.h"
+#include "telegator/telegator_journal_store.h"
 #include "ui/boxes/confirm_box.h"
 #include "window/window_controller.h"
 
@@ -18,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QProcess>
@@ -28,7 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Telegator {
 namespace {
 
-constexpr auto kBuild = 1;
+constexpr auto kBuild = 2;
 constexpr auto kFirstCheckDelay = crl::time(60 * 1000);
 constexpr auto kCheckPeriod = crl::time(3 * 60 * 60 * 1000);
 constexpr auto kAskAgainDelay = crl::time(4 * 60 * 60 * 1000);
@@ -128,8 +130,17 @@ void Updater::check() {
 }
 
 void Updater::checked(const QByteArray &manifest) {
-	const auto entry = QJsonDocument::fromJson(manifest).object().value(
-		QString::fromLatin1(kPlatform)).toObject();
+	const auto root = QJsonDocument::fromJson(manifest).object();
+	const auto platform = QString::fromLatin1(kPlatform);
+	auto entry = root.value(platform).toObject();
+	const auto pilot = root.value(u"pilot"_q).toObject();
+	const auto trial = pilot.value(platform).toObject();
+	if (pilot.value(u"devices"_q).toArray().contains(
+			JournalDevice().value(u"id"_q))
+		&& (trial.value(u"build"_q).toInt()
+			> entry.value(u"build"_q).toInt())) {
+		entry = trial;
+	}
 	const auto build = entry.value(u"build"_q).toInt();
 	const auto name = entry.value(u"file"_q).toString();
 	const auto sha256 = QByteArray::fromHex(
@@ -281,15 +292,15 @@ bool Updater::installOnExit(bool relaunch) {
 		relaunch ? u"1"_q : u"0"_q,
 	});
 #elif defined Q_OS_WIN // Q_OS_MAC
-	auto command = u"\"\"%1\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"_q.arg(
-		QDir::toNativeSeparators(_ready));
+	auto command = u"ping -n 4 127.0.0.1 >nul & \"%1\" /VERYSILENT "
+		"/SUPPRESSMSGBOXES /NORESTART"_q.arg(QDir::toNativeSeparators(_ready));
 	if (relaunch) {
 		command += u" && start \"\" \"%1\""_q.arg(
 			QDir::toNativeSeparators(_program));
 	}
 	auto process = QProcess();
 	process.setProgram(u"cmd.exe"_q);
-	process.setNativeArguments(u"/c "_q + command + u'"');
+	process.setNativeArguments(u"/c \""_q + command + u'"');
 	return process.startDetached();
 #else // Q_OS_MAC || Q_OS_WIN
 	return false;
@@ -299,6 +310,10 @@ bool Updater::installOnExit(bool relaunch) {
 Updater *Instance = nullptr;
 
 } // namespace
+
+int UpdateBuild() {
+	return kBuild;
+}
 
 void UpdateStart() {
 	if (!Instance) {

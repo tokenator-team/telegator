@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Telegator {
 
+[[nodiscard]] int UpdateBuild();
 void UpdateStart();
 [[nodiscard]] bool UpdateOnExit(bool relaunch);
 

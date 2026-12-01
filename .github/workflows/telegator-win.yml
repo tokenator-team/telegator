@@ -200,6 +200,48 @@ jobs:
             "$(cygpath -w "$ROOT/tools/telegator/win/telegator.iss")"
           rm -f "$OUT/telegator.json"
           cd "$GITHUB_WORKSPACE/installer"
+          ls -la
+
+      # Обновление на месте — та же команда, что `Updater::installOnExit` (telegator_update.cpp):
+      # установленный Telegator закрывается, установщик молча ставит новый и запускает его.
+      - name: Update test.
+        if: env.ONLY_CACHE == 'false'
+        shell: pwsh
+        run: |
+          $setup = "$env:GITHUB_WORKSPACE\installer\Telegator-setup.exe"
+          Start-Process $setup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          $exe = "$env:APPDATA\Telegator\Telegator.exe"
+          if (-not (Test-Path $exe)) { throw "Установщик не поставил $exe" }
+          (Get-Item $exe).LastWriteTime = Get-Date '2000-01-01'
+          $running = Start-Process $exe -PassThru
+          Start-Sleep 15
+          if ($running.HasExited) { throw "Telegator не запустился" }
+          $command = "/c `"ping -n 4 127.0.0.1 >nul & `"$setup`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART && start `"`" `"$exe`"`""
+          $process = New-Object System.Diagnostics.Process
+          $process.StartInfo.FileName = 'cmd.exe'
+          $process.StartInfo.Arguments = $command
+          $process.StartInfo.UseShellExecute = $false
+          [void]$process.Start()
+          Stop-Process -Id $running.Id
+          $relaunched = $false
+          foreach ($i in 1..180) {
+            Start-Sleep 1
+            $replaced = (Get-Item $exe).LastWriteTime -gt (Get-Date '2001-01-01')
+            $fresh = Get-Process Telegator -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $running.Id }
+            if ($replaced -and $fresh) { $relaunched = $true; break }
+          }
+          Get-Process Telegator -ErrorAction SilentlyContinue | Stop-Process
+          if (-not $relaunched) { throw "Обновление не заменило Telegator или не запустило его снова" }
+          "Обновление на месте работает"
+
+      - name: Pack installer.
+        if: env.ONLY_CACHE == 'false'
+        shell: bash
+        env:
+          ARTIFACT_KEY: ${{ secrets.TELEGATOR_ARTIFACT_KEY }}
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/installer"
           7z a -t7z -mhe=on "-p$ARTIFACT_KEY" Telegator-windows.7z Telegator-setup.exe > /dev/null
           rm Telegator-setup.exe
           ls -la

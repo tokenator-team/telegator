@@ -12,17 +12,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "main/main_session.h"
+#include "telegator/telegator_config.h"
 #include "telegator/telegator_journal.h"
+#include "telegator/telegator_journal_store.h"
 #include "telegator/telegator_lifetime.h"
 #include "telegator/telegator_panel_state.h"
 #include "styles/style_window.h"
 
+#include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 
 namespace Telegator {
 namespace {
 
-constexpr auto kBridgeVersion = 1;
+constexpr auto kBridgeVersion = 2;
 
 [[nodiscard]] QString CssColor(const style::color &color) {
 	const auto c = color->c;
@@ -42,6 +45,8 @@ QByteArray BridgeScript() {
 	return QByteArray(R"JS(
 window.Telegator = {
 	version: { app: '%APP%', bridge: %BRIDGE% },
+	device: %DEVICE%,
+	journal: %JOURNAL%,
 	chat: null,
 	onchat: null,
 	theme: null,
@@ -87,6 +92,14 @@ window.Telegator = {
 			name: (name != null) ? String(name) : ''
 		});
 	},
+	setJournal: function (key, path) {
+		this.send({
+			event: 'journal',
+			key: (key != null) ? String(key) : '',
+			path: (path != null) ? String(path) : ''
+		});
+		this.journal = true;
+	},
 	_set: function (field, callback, value) {
 		this[field] = value;
 		this._fire(callback, value);
@@ -102,7 +115,11 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 )JS").replace("%APP%", AppVersionStr).replace(
 		"%BRIDGE%",
-		QByteArray::number(kBridgeVersion));
+		QByteArray::number(kBridgeVersion)
+	).replace(
+		"%DEVICE%",
+		QJsonDocument(JournalDevice()).toJson(QJsonDocument::Compact)
+	).replace("%JOURNAL%", Journal().key.isEmpty() ? "false" : "true");
 }
 
 QJsonObject BridgeTheme() {

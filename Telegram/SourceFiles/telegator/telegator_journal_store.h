@@ -18,5 +18,6 @@ namespace Telegator {
 void JournalStoreStart();
 
 void JournalStoreWrite(QJsonObject record);
+[[nodiscard]] QJsonObject JournalDevice();
 
 } // namespace Telegator

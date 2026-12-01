@@ -45,6 +45,7 @@ struct UpdateConfig {
 
 [[nodiscard]] const PanelConfig &Panel();
 [[nodiscard]] const JournalConfig &Journal();
+void SetJournal(const QString &url, const QByteArray &key);
 [[nodiscard]] const UpdateConfig &Updates();
 
 // Replaces the file only after the whole JSON is written.

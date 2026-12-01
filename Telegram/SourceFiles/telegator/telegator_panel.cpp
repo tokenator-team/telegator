@@ -557,6 +557,17 @@ void SidePanel::handleMessage(const QJsonDocument &message) {
 		JournalSetOperator(
 			&_controller->session(),
 			object.value(u"name"_q).toString());
+	} else if (event == u"journal"_q) {
+		const auto key = object.value(u"key"_q).toString().toUtf8();
+		const auto url = QUrl(Panel().url).resolved(
+			QUrl(object.value(u"path"_q).toString()));
+		if (Journal().key.isEmpty()
+			&& !key.isEmpty()
+			&& key.size() < 256
+			&& allowedNavigation(url.toString())
+			&& url.path().startsWith(u"/api/journal/"_q)) {
+			SetJournal(url.toString(), key);
+		}
 	}
 }
 

@@ -8,7 +8,7 @@
 - **Деловой специфики владельца в репозитории нет** (адреса, названия действий, ключи): он публичный. Всё в локальном `telegator.json`; без адреса панели — «Панель не настроена».
 - **Нельзя:** сохранять контент с таймером самоуничтожения (п. 1.4 условий Telegram API). В защищённых чатах копировать и сохранять можно, пересылать нельзя. Автообновление Telegram выключено, иначе он заменит форк официальной сборкой; своё — `telegator_update.cpp` (§Обновления сотрудникам).
 - **Поиск чата по ID — только среди своих чатов, без чужого бота:** у AyuGram ID уходит стороннему боту.
-- **Журнал действий** на диске сотрудника содержит переписку клиентов: диск должен быть зашифрован.
+- **Журнал действий** на диске сотрудника содержит переписку клиентов: диск должен быть зашифрован. Ключ отправки журнала компьютер получает сам: страница панели (мост 2: `device`, `journal`, `setJournal`) просит его у админки (`apps/journal/devices.py`) при входе оператора; список компьютеров с версией и ключом — «Компьютеры Telegator» журнала в админке.
 - **Раздача.** У владельца одна копия `/Applications/Telegator.app` (Release), ставит её только скрипт; Debug у него дёргает меню.
 - **Сборка на Mac с 16 ГБ** — только с `nice -n 10` и `--parallel 4`, иначе Mac зависает; Xcode 27 собирает под macOS 12+ и с флагом `META_NO_STD_FORWARD_DECLARATIONS`.
 
@@ -124,7 +124,7 @@ tools/telegator/package_mac.sh
 `~/Projects/telegator-wt/package.json` (вне git, только раздел `panel`) —
 `Contents/Resources/telegator.json`; свой `telegator.json` в папке данных
 его перекрывает. Ключ журнала в пакет не кладётся: он у каждого компьютера
-свой. Подпись — ad hoc (macOS один раз просит «Всё равно открыть»);
+свой и выдаётся при входе в панель. Подпись — ad hoc (macOS один раз просит «Всё равно открыть»);
 `TELEGATOR_SIGN_IDENTITY` — подпись сертификатом Developer ID. Сотрудник
 входит в панель своим логином админки — `tk admin add-staff` меты.
 
@@ -147,13 +147,20 @@ Telegator раз в 3 часа читает `current.json` (адрес — ра�
 `kBuild` (`telegator_update.cpp`), сверяет sha256 и спрашивает «Перезапустить
 сейчас?»; «Позже» — поставится при закрытии. Mac: замена `.app` на месте
 (папка не своя — macOS спросит пароль); Windows: тихий запуск установщика.
-Выпуск: поднять `kBuild` и влить, собрать Release, затем
+Выпуск: поднять `kBuild` и влить, собрать Release (Windows — облако, там же
+шаг «Update test» проверяет обновление на месте), затем сначала пробной группе,
+через день — всем:
 
 ```bash
 tools/telegator/package_mac.sh
-tools/telegator/publish_update.sh mac ~/Projects/telegator-wt/dist/Telegator-mac-<сборка>.zip
-tools/telegator/publish_update.sh win ~/Projects/telegator-wt/dist/Telegator-setup.exe <сборка>
+tools/telegator/publish_update.sh --pilot mac ~/Projects/telegator-wt/dist/Telegator-mac-<сборка>.zip
+tools/telegator/publish_update.sh --pilot win ~/Projects/telegator-wt/dist/Telegator-setup.exe <сборка>
+tools/telegator/publish_update.sh promote mac
+tools/telegator/publish_update.sh promote win
 ```
+
+Пробная группа — `publish_update.sh pilot-devices <device_id>...` (id — в
+«Компьютерах Telegator»). Дошло ли — там же: версия `7.2.9 #<сборка>`.
 
 Файлы — том `caddy-data` админки (`/data/telegator-updates`, маршрут в
 `deploy/caddy/Caddyfile`). Секрет `TELEGATOR_PANEL_CONFIG` для Windows должен
