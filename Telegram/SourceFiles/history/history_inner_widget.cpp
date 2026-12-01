@@ -6402,7 +6402,7 @@ QString HistoryInner::tooltipText() const {
 	if (_mouseCursorState == CursorState::Date
 		&& _mouseAction == MouseAction::None) {
 		if (const auto view = Element::Hovered()) {
-			return HistoryView::DateTooltipText(view);
+			return QString(); // Telegator: no date tooltip over the time.
 		}
 	}
 	if (_mouseCursorState == CursorState::Forwarded
