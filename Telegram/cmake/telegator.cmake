@@ -46,6 +46,11 @@ if (APPLE)
     target_link_frameworks(Telegram PRIVATE Quartz)
 endif()
 
+if (WIN32)
+    # WHY: static Qt6Network asks DnsQueryEx and Telegram's list has no Dnsapi.
+    target_link_libraries(Telegram PRIVATE Dnsapi)
+endif()
+
 # Built-in "Реквизиты" against their reference vectors: see TELEGATOR.md.
 add_executable(test_telegator_requisites)
 init_target(test_telegator_requisites "(tests)")
