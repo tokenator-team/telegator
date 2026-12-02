@@ -30,6 +30,7 @@ constexpr auto kKeepFiles = 20;
 constexpr auto kBatchRecords = 200;
 constexpr auto kUploadDelay = crl::time(3000);
 constexpr auto kRetryDelay = crl::time(60000);
+constexpr auto kSendTimeout = crl::time(60000);
 constexpr auto kCurrentName = "current.jsonl";
 constexpr auto kDeviceName = "telegator_device.json";
 
@@ -343,6 +344,7 @@ void Store::upload() {
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);
 	request.setRawHeader("Authorization", "Bearer " + config.key);
+	request.setTransferTimeout(kSendTimeout);
 	auto body = QJsonObject();
 	body.insert(u"records"_q, records);
 	_sending = true;
