@@ -36,7 +36,7 @@ rules and wins over the condensed upstream Telegram Desktop rules after it.
   «нажали X в чате Y», решает и исполняет сервер. Исключение — «Реквизиты»
   (владелец 23.09.2026): оформление, справочник банков, отправка и закреп — в клиенте.
 - Проверка без сборки — `make check`. Сборка — в `~/Projects/telegator-wt/dev`,
-  Debug, только `nice -n 10` и `--parallel 4` (иначе Mac на 16 ГБ зависает);
+  Debug, `--parallel 16` (Mac Studio M5 Max, 64 ГБ: полная Release — 11 минут);
   ключи API не печатать (их выводит configure).
 - У владельца одна копия — `/Applications/Telegator.app`, ставит её только
   `tools/telegator/install_mac.sh`; копий в `builds/`, на рабочем столе, в `/tmp`

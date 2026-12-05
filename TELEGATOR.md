@@ -10,7 +10,7 @@
 - **Поиск чата по ID — только среди своих чатов, без чужого бота:** у AyuGram ID уходит стороннему боту.
 - **Журнал действий** на диске сотрудника содержит переписку клиентов: диск должен быть зашифрован. Ключ отправки журнала компьютер получает сам: страница панели (мост 2: `device`, `journal`, `setJournal`) просит его у админки (`apps/journal/devices.py`) при входе оператора; список компьютеров с версией и ключом — «Компьютеры Telegator» журнала в админке.
 - **Раздача.** У владельца одна копия `/Applications/Telegator.app` (Release), ставит её только скрипт; Debug у него дёргает меню.
-- **Сборка на Mac с 16 ГБ** — только с `nice -n 10` и `--parallel 4`, иначе Mac зависает; Xcode 27 собирает под macOS 12+ и с флагом `META_NO_STD_FORWARD_DECLARATIONS`.
+- **Сборка на Mac владельца** (с 05.12.2026 Mac Studio M5 Max, 64 ГБ) — `--parallel 16`; Xcode 27 собирает под macOS 12+ и с флагом `META_NO_STD_FORWARD_DECLARATIONS`.
 
 ## Если беда: сборка, запуск, раздача, обновление
 
@@ -43,15 +43,15 @@ cd ~/Projects/telegator-wt/dev && ./Telegram/build/prepare/mac.sh skip-release s
 cd ~/Projects/telegator-wt/dev/Telegram
 set -a; . ~/Projects/telegator-wt/telegram_api.env; set +a
 ./configure.sh -D CMAKE_CONFIGURATION_TYPES=Debug -D CMAKE_COMPILE_WARNING_AS_ERROR=OFF -D CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON -D CMAKE_OSX_DEPLOYMENT_TARGET=12.0 -D CMAKE_CXX_FLAGS=-DMETA_NO_STD_FORWARD_DECLARATIONS -D TDESKTOP_API_ID="$TDESKTOP_API_ID" -D TDESKTOP_API_HASH="$TDESKTOP_API_HASH"
-nice -n 10 cmake --build ../out --config Debug --parallel 4
+cmake --build ../out --config Debug --parallel 16
 ```
 
 Release для владельца: в configure — `-D "CMAKE_CONFIGURATION_TYPES=Debug;Release"`,
 сборка — `--config Release`, результат — `out/Release/Telegator.app`
 (Apple Silicon и Intel, `-O3`).
 
-- `--parallel 4` и `nice`: на Mac владельца 16 ГБ памяти, без ограничения
-  Xcode запускает ~20 компиляторов, Mac уходит в подкачку и зависает.
+- `--parallel 16`: 18 ядер и 64 ГБ; полная Release-сборка обеих архитектур —
+  11 минут (05.12.2026). Прежний Mac с 16 ГБ требовал `--parallel 4` и `nice`.
 - Результат — `out/Debug/Telegator.app` внутри worktree. Configure нужен один
   раз на worktree; дальше только `cmake --build`.
 - `META_NO_STD_FORWARD_DECLARATIONS` — штатный выключатель range-v3: её
@@ -203,7 +203,7 @@ AGENTS.md` только правила, нужные почти в любой з
 cd ~/Projects/tokenator/tokenator-admin
 PYTHONPATH=src .venv/bin/python ~/.tokenator-konveyer/rekvizity-telegator/export_vectors.py
 cd ~/Projects/telegator-wt/dev/Telegram
-nice -n 10 cmake --build ../out --config Debug --target test_telegator_requisites
+cmake --build ../out --config Debug --target test_telegator_requisites --parallel 16
 ../out/Debug/test_telegator_requisites ~/.tokenator-konveyer/rekvizity-telegator/vectors.json
 ```
 
