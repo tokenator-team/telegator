@@ -1,6 +1,6 @@
 ; Установщик Telegator для Windows (Inno Setup 6). Собирает workflow
 ; "Telegator Windows": ReleasePath — папка Release-сборки, рядом с
-; Telegator.exe уже лежит telegator.json с настройками панели.
+; Telegator.exe уже лежит telegator.package.json с настройками панели и обновлений.
 #define MyAppName "Telegator"
 #define MyAppExeName "Telegator.exe"
 ; core/version.h: AppId

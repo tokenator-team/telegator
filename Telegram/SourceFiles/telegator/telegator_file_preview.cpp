@@ -8,10 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Telegator {
 
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
 bool PreviewFile(const QString &path) {
 	return false;
 }
-#endif // !Q_OS_MAC
+#endif // !Q_OS_MACOS
 
 } // namespace Telegator

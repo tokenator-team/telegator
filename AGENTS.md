@@ -37,7 +37,8 @@ rules and wins over the condensed upstream Telegram Desktop rules after it.
   (владелец 23.09.2026): оформление, справочник банков, отправка и закреп — в клиенте.
 - Проверка без сборки — `make check`. Сборка — в `~/Projects/telegator-wt/dev`,
   Debug, `--parallel 16` (Mac Studio M5 Max, 64 ГБ: полная Release — 11 минут);
-  ключи API не печатать (их выводит configure).
+  ключи API не печатать (их выводит configure). Xcode clean по `out/` на Mac не
+  запускай (ни `--target clean`, ни `--clean-first`): он ломает папку сборки.
 - У владельца одна копия — `/Applications/Telegator.app`, ставит её только
   `tools/telegator/install_mac.sh`; копий в `builds/`, на рабочем столе, в `/tmp`
   не делать (владелец 25.09.2026). Свою Debug запускай, закрыв установленную, после

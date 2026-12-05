@@ -42,11 +42,11 @@ struct Config {
 // program: the panel settings shared by everyone who gets this package.
 [[nodiscard]] QString PackagedPath() {
 	const auto dir = QCoreApplication::applicationDirPath();
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	return dir + u"/../Resources/telegator.json"_q;
-#else // Q_OS_MAC
+#else // Q_OS_MACOS
 	return dir + u"/telegator.package.json"_q;
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 }
 
 [[nodiscard]] Config ReadConfig() {

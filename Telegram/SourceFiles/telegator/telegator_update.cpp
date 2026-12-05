@@ -43,18 +43,18 @@ constexpr auto kTransferTimeout = std::chrono::seconds(60);
 constexpr auto kPendingInstall = 600;
 constexpr auto kKeepPrevious = crl::time(10 * 60 * 1000);
 
-#if defined Q_OS_MAC
+#if defined Q_OS_MACOS
 constexpr auto kPlatform = "mac";
 constexpr auto kInstallName = "install.sh";
-#elif defined Q_OS_WIN // Q_OS_MAC
+#elif defined Q_OS_WIN // Q_OS_MACOS
 constexpr auto kPlatform = "win";
 constexpr auto kInstallName = "install.cmd";
-#else // Q_OS_MAC || Q_OS_WIN
+#else // Q_OS_MACOS || Q_OS_WIN
 constexpr auto kPlatform = "";
 constexpr auto kInstallName = "install";
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 
-#if defined Q_OS_MAC
+#if defined Q_OS_MACOS
 // Unpacks the update and checks its signature; $2 is next to the app when
 // the app folder is writable, so the switch is one atomic rename.
 const auto kUnpackScript = R"sh(id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$3/Contents/Info.plist") && rm -rf "$2" && /usr/bin/ditto -x -k "$1" "$2" && { /usr/bin/xattr -dr com.apple.quarantine "$2" 2>/dev/null; true; } && [ -x "$2/Telegator.app/Contents/MacOS/Telegator" ] && /usr/bin/codesign --verify --deep --strict -R="identifier \"$id\"" "$2/Telegator.app")sh";
@@ -65,7 +65,7 @@ swap='rm -rf "$1.new" "$1.old" && /usr/bin/ditto "$2" "$1.new" && { /usr/bin/xat
 /usr/bin/osascript -e 'on run argv' -e 'do shell script ("/bin/sh -c " & quoted form of item 1 of argv & " sh " & quoted form of item 2 of argv & " " & quoted form of item 3 of argv) with administrator privileges' -e 'end run' "$swap" "$app" "$new"
 if [ "$relaunch" = 1 ]; then /usr/bin/open "$app"; fi
 )sh";
-#elif defined Q_OS_WIN // Q_OS_MAC
+#elif defined Q_OS_WIN // Q_OS_MACOS
 // Checked by "Update test" in telegator-win.yml: waits for the program to
 // exit, installs silently, starts the program again when %4 is 1.
 const auto kInstallScript = R"cmd(@echo off
@@ -74,13 +74,13 @@ tasklist /FI "PID eq %~1" /NH 2>NUL | find /I "Telegator" >NUL && (ping -n 2 127
 start "" /wait "%~2" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 if "%~4"=="1" start "" "%~3"
 )cmd";
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 [[nodiscard]] QString StageFolder(const QString &bundle) {
 	return QFileInfo(bundle).absolutePath() + u"/.Telegator.update"_q;
 }
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 
 [[nodiscard]] QString Folder() {
 	return cWorkingDir() + u"telegator_update/"_q;
@@ -146,7 +146,7 @@ Updater::Updater()
 }
 
 void Updater::dropPrevious() {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	const auto bundle = installTarget();
 	if (bundle.isEmpty() || _unpack || !_ready.isEmpty()) {
 		return;
@@ -157,7 +157,7 @@ void Updater::dropPrevious() {
 	} else {
 		QDir(stage).removeRecursively();
 	}
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 }
 
 void Updater::check() {
@@ -264,7 +264,7 @@ void Updater::download(const QString &name, QByteArray sha256) {
 }
 
 void Updater::downloaded(const QString &path) {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	const auto bundle = installTarget();
 	if (bundle.isEmpty()) {
 		return;
@@ -298,9 +298,9 @@ void Updater::downloaded(const QString &path) {
 			target,
 			bundle,
 		});
-#else // Q_OS_MAC
+#else // Q_OS_MACOS
 	ready(path);
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 }
 
 void Updater::ready(const QString &path) {
@@ -338,7 +338,7 @@ void Updater::ask() {
 }
 
 QString Updater::installTarget() const {
-#if defined Q_OS_MAC
+#if defined Q_OS_MACOS
 	const auto bundle = QDir(
 		QFileInfo(_program).absolutePath() + u"/../.."_q
 	).canonicalPath();
@@ -350,11 +350,11 @@ QString Updater::installTarget() const {
 		return QString();
 	}
 	return bundle;
-#elif defined Q_OS_WIN // Q_OS_MAC
+#elif defined Q_OS_WIN // Q_OS_MACOS
 	return _program;
-#else // Q_OS_MAC || Q_OS_WIN
+#else // Q_OS_MACOS || Q_OS_WIN
 	return QString();
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 }
 
 bool Updater::installOnExit(bool relaunch) {
@@ -365,7 +365,7 @@ bool Updater::installOnExit(bool relaunch) {
 	relaunch = relaunch || _relaunch;
 	const auto pid = QString::number(QCoreApplication::applicationPid());
 	const auto script = Folder() + QString::fromLatin1(kInstallName);
-#if defined Q_OS_MAC
+#if defined Q_OS_MACOS
 	const auto staged = _ready.startsWith(StageFolder(target));
 	if (staged
 		&& !renamex_np(
@@ -395,7 +395,7 @@ bool Updater::installOnExit(bool relaunch) {
 		_ready,
 		relaunch ? u"1"_q : u"0"_q,
 	});
-#elif defined Q_OS_WIN // Q_OS_MAC
+#elif defined Q_OS_WIN // Q_OS_MACOS
 	auto file = QFile(script);
 	if (!file.open(QIODevice::WriteOnly)
 		|| file.write(QByteArray(kInstallScript).replace("\n", "\r\n")) < 0) {
@@ -414,9 +414,9 @@ bool Updater::installOnExit(bool relaunch) {
 		native(_program),
 		relaunch ? u"1"_q : u"0"_q));
 	return process.startDetached();
-#else // Q_OS_MAC || Q_OS_WIN
+#else // Q_OS_MACOS || Q_OS_WIN
 	return false;
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 }
 
 Updater *Instance = nullptr;

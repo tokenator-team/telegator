@@ -31,7 +31,7 @@ jobs:
           if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 30; exit 1 }
           $app = "$env:APPDATA\Telegator"
           Get-ChildItem $app | Format-Table Name, Length
-          foreach ($f in 'Telegator.exe','telegator.json') { if (!(Test-Path "$app\$f")) { "Нет $f"; exit 1 } }
+          foreach ($f in 'Telegator.exe','telegator.package.json') { if (!(Test-Path "$app\$f")) { "Нет $f"; exit 1 } }
           $lnk = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Telegator.lnk'
           if (!$lnk) { 'Нет ярлыка в меню Пуск'; exit 1 }
           Start-Process "$app\Telegator.exe"
