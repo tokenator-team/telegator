@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/sandbox.h"
 #include "core/version.h"
 #include "base/concurrent_timer.h"
+#include "telegator/telegator_crash.h" // Telegator
 #include "telegator/telegator_update.h" // Telegator
 #include "base/options.h"
 
@@ -425,6 +426,7 @@ int Launcher::exec() {
 	auto result = executeApplication();
 
 	DEBUG_LOG(("Telegram finished, result: %1").arg(result));
+	Telegator::CrashMarkFinish(); // Telegator
 
 	if (Telegator::UpdateOnExit(cRestarting())) { // Telegator
 	} else if (!UpdaterDisabled() && cRestartingUpdate()) {

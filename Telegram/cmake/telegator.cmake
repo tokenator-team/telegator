@@ -6,6 +6,8 @@ PRIVATE
     telegator/telegator_compose_buttons.h
     telegator/telegator_config.cpp
     telegator/telegator_config.h
+    telegator/telegator_crash.cpp
+    telegator/telegator_crash.h
     telegator/telegator_field.cpp
     telegator/telegator_field.h
     telegator/telegator_file_preview.cpp

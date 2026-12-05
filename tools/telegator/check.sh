@@ -31,10 +31,13 @@ fi
 
 requisites_test="${TELEGATOR_REQUISITES_TEST:-out/Debug/test_telegator_requisites}"
 requisites_vectors="${TELEGATOR_REQUISITES_VECTORS:-$HOME/.tokenator-konveyer/rekvizity-telegator/vectors.json}"
-if [[ ! -x "$requisites_test" ]]; then
-    printf 'SKIP requisites: no executable %s (no build performed).\n' "$requisites_test"
-elif [[ ! -f "$requisites_vectors" ]]; then
-    printf 'SKIP requisites: no private vectors %s.\n' "$requisites_vectors"
+if [[ ! -x "$requisites_test" || ! -f "$requisites_vectors" ]]; then
+    # WHY: before a release a skipped check must not look like a passed one.
+    if [[ -n "${TELEGATOR_REQUIRE_REQUISITES:-}" ]]; then
+        printf 'ERROR requisites: need %s and %s.\n' "$requisites_test" "$requisites_vectors" >&2
+        exit 1
+    fi
+    printf 'SKIP requisites: no executable %s or private vectors %s.\n' "$requisites_test" "$requisites_vectors"
 else
     "$requisites_test" "$requisites_vectors"
 fi

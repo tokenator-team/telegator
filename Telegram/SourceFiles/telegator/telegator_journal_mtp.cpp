@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mtproto/details/mtproto_serialized_request.h"
+#include "telegator/telegator_crash.h"
 #include "telegator/telegator_journal.h"
 #include "telegator/telegator_journal_store.h"
 #include "telegator/telegator_lifetime.h"
@@ -613,8 +614,10 @@ void JournalRequest(
 	const auto main = (QThread::currentThread() == qApp->thread());
 	if (main) {
 		// WHY: the first request starts the store, it uploads what the
-		// previous run left queued; the update check starts with it.
+		// previous run left queued; the update check and the run mark
+		// start with it.
 		JournalStoreStart();
+		CrashMarkStart();
 		UpdateStart();
 	}
 	const auto position = SerializedRequest::kMessageBodyPosition;
