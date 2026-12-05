@@ -24,8 +24,12 @@
 `Telegram/build/prepare/prepare.py` или при потере `Libraries/`; ~1 час, 27 ГБ):
 
 ```bash
-cd ~/Projects/telegator-wt/dev && ./Telegram/build/prepare/mac.sh skip-release silent
+cd ~/Projects/telegator-wt/dev && PATH=$(echo $PATH | tr ':' '\n' | grep -v '/.local/bin$' | paste -sd: -) ./Telegram/build/prepare/mac.sh silent
 ```
+
+- `~/.local/bin/sed` на Маке владельца — GNU sed, а скрипты Telegram ждут
+  системный (`sed -i ''`): без очистки PATH первый шаг падает. Rust ставится
+  сам в `ThirdParty/rust`.
 
 - Скрипт кладёт `Libraries/` и `ThirdParty/` в папку над своей копией
   репозитория, то есть в `~/Projects/telegator-wt/`, общие для всех worktree.
@@ -161,6 +165,7 @@ Telegator раз в 3 часа читает `current.json` (адрес — ра�
 
 ```bash
 tools/telegator/package_mac.sh
+make preflight   # пакет, номер сборки против сервера, запуск на чистой папке
 tools/telegator/publish_update.sh --pilot mac ~/Projects/telegator-wt/dist/Telegator-mac-<сборка>.zip
 tools/telegator/publish_update.sh --pilot win ~/Projects/telegator-wt/dist/Telegator-setup.exe <сборка>
 tools/telegator/publish_update.sh promote mac
@@ -168,7 +173,10 @@ tools/telegator/publish_update.sh promote win
 ```
 
 Пробная группа — `publish_update.sh pilot-devices <device_id>...` (id — в
-«Компьютерах Telegator»). Дошло ли — там же: версия `7.2.9 #<сборка>`.
+«Компьютерах Telegator»). Дошло ли — там же: версия `7.5.1 #<сборка>`.
+Там же «Нештатные закрытия за 7 дней»: прошлый запуск не убрал отметку
+`telegator_running.json` (сбой, принудительное закрытие, питание) — запись
+`unclean_exit` в журнале. Причину она не показывает; оператора по ней не судить.
 
 Файлы — том `caddy-data` админки (`/data/telegator-updates`, маршрут в
 `deploy/caddy/Caddyfile`). Секрет `TELEGATOR_PANEL_CONFIG` для Windows должен
@@ -177,14 +185,21 @@ tools/telegator/publish_update.sh promote win
 
 ### Обновление с Telegram
 
+Слиянием тега, не rebase: `main` на GitHub не переписываем, а конфликты
+разрешаются один раз (05.12.2026 так перешли с 7.2.9 на 7.5.1: 10 файлов).
+
 ```bash
 git fetch upstream --tags
-git rebase <новый тег или upstream/dev>
+git merge-tree --write-tree --name-only HEAD <тег>   # заранее: какие файлы в конфликте
+git merge --no-ff <тег>                               # в копии tk kopiya
 ```
 
 Конфликты — в местах `// Telegator` и в агентских файлах (`AGENTS.md`,
-`CLAUDE.md`, `.agents/skills`). После rebase — сборка и проверка в клиенте.
-`main` на GitHub не переписывать без явного согласия владельца.
+`.agents/skills`). `prepare.py` бери у Telegram, если он сам решает то, что
+решала наша заплатка. После слияния — библиотеки (если менялся `prepare.py`),
+сборка, проверка в клиенте на копии данных, `make preflight`, пробная группа.
+Облачные workflow сверяй с upstream `win.yml`/`mac.yml` (аргументы
+`prepare`/`configure`, очистка кеша `prune_libraries.sh`).
 
 `AGENTS.md` у нас — раздел «Telegator» и сжатая выжимка upstream: в его
 конфликте оставь нашу версию и перенеси из `git diff <старая база> <новая> --
