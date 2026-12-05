@@ -200,7 +200,14 @@ void WebApp(
 		const MTPInputUser &input,
 		const QString &param) {
 	auto details = QJsonObject();
-	if (const auto bot = Data::UserFromInputMTP(&session->data(), input)) {
+	const auto bot = input.match([&](const MTPDinputUser &data) {
+		return session->data().userLoaded(UserId(data.vuser_id()));
+	}, [&](const MTPDinputUserSelf &) {
+		return session->user().get();
+	}, [](const auto &) {
+		return (UserData*)nullptr;
+	});
+	if (bot) {
 		details.insert(u"bot_id"_q, QString::number(bot->id.value));
 		details.insert(u"bot_username"_q, bot->username());
 	}

@@ -482,7 +482,7 @@ void SidePanel::createWebview() {
 		return;
 	}
 	raw->widget()->show();
-	raw->setNavigationStartHandler([=](const QString &uri, bool newWindow) {
+	raw->setNavigationPolicyHandler([=](const QString &uri, bool newWindow) {
 		if (newWindow) {
 			File::OpenUrl(uri);
 			return false;
